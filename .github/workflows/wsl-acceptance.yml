@@ -72,3 +72,6 @@ jobs:
         run: |
           npm install --no-audit --no-fund
           npm run build
+      - name: Install and verify local preview
+        if: github.ref == 'refs/heads/feature/v1-local-dcf-cli'
+        run: bash scripts/install_preview.sh
