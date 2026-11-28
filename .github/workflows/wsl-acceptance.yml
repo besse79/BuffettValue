@@ -1,8 +1,8 @@
 name: BuffettValue WSL acceptance
 on:
   push:
-    branches: [feature/v1-local-dcf-cli]
-    paths: ['.github/workflows/wsl-acceptance.yml']
+    branches: [feature/v1-local-dcf-cli, main]
+    paths: ['.github/workflows/wsl-acceptance.yml', 'scripts/install_preview.sh']
   pull_request:
     branches: [main]
     paths: ['buffettvalue/**', 'tests/**', '.github/workflows/wsl-acceptance.yml']
@@ -93,5 +93,11 @@ jobs:
           print('DCF_API_RESEARCH_PASS')
           PY
       - name: Install and verify local preview
-        if: github.ref == 'refs/heads/feature/v1-local-dcf-cli'
-        run: bash scripts/install_preview.sh
+        if: github.ref == 'refs/heads/main'
+        run: |
+          bash -n scripts/install_preview.sh
+          bash scripts/install_preview.sh
+          for unit in buffettvalue-preview-api.service buffettvalue-preview-web.service; do
+            systemctl --user is-active "$unit"
+            systemctl --user is-enabled "$unit"
+          done
