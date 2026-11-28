@@ -12,6 +12,14 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+      - name: Install API dependencies
+        run: |
+          python3 -m venv "$RUNNER_TEMP/buffett-api-$GITHUB_RUN_ID"
+          echo "$RUNNER_TEMP/buffett-api-$GITHUB_RUN_ID/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/buffett-api-$GITHUB_RUN_ID/bin/pip" install -r requirements-api.txt
       - name: Verify WSL and test isolated checkout
         shell: bash
         run: |
@@ -59,3 +67,8 @@ jobs:
           assert abs(result-500)<Decimal("0.000001")
           print("B_FX_PASS",result)
           PY
+      - name: Build Next.js interface
+        working-directory: web
+        run: |
+          npm install --no-audit --no-fund
+          npm run build
