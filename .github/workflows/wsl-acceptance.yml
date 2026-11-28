@@ -44,3 +44,18 @@ jobs:
           IFS='|' read -r iid symbol mic currency day <<< "$SAMPLE"
           python3 -m buffettvalue --input examples/dcf-example.json --mkd-instrument "$iid" --currency "$currency" > /tmp/buffett-dcf-$GITHUB_RUN_ID.json
           python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["price_source"]=="MKD_OBSERVED" and d["paper_eligible"] is False; print(d)' /tmp/buffett-dcf-$GITHUB_RUN_ID.json
+      - name: Verify actual ECB conversion
+        shell: bash
+        run: |
+          set -euo pipefail
+          export FX_SAMPLE=$(PGOPTIONS='-c default_transaction_read_only=on' psql -XAt -F '|' -h /var/run/postgresql -p 5433 -d market_data_hub -v ON_ERROR_STOP=1 -c "SELECT effective_date,rate FROM fx_eod WHERE base='EUR' AND quote='USD' AND provider='ecb' AND quality_status='valid' ORDER BY effective_date DESC,revision DESC LIMIT 1")
+          python3 - <<'PY'
+          import os
+          from datetime import date,datetime,timezone
+          from decimal import Decimal
+          from buffettvalue.fx import to_eur
+          day,rate=os.environ['FX_SAMPLE'].split('|')
+          result=to_eur(Decimal(rate)*500,"USD",date.fromisoformat(day),datetime.now(timezone.utc))
+          assert abs(result-500)<Decimal("0.000001")
+          print("B_FX_PASS",result)
+          PY
