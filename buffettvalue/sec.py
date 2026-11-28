@@ -54,6 +54,9 @@ def _shares(document, as_of):
     if not rows:
         return None
     row, filed, end = max(rows, key=lambda r: (r[2], r[1]))
+    values = {r[0]["val"] for r in rows if (r[2], r[1]) == (end, filed)}
+    if len(values) != 1:
+        return None  # Conflicting latest share counts cannot support a valuation.
     return {"value": float(row["val"]), "filed": filed.isoformat(), "end": end.isoformat()}
 
 def summarize(document, as_of):
