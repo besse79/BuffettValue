@@ -75,3 +75,18 @@ class SecTests(unittest.TestCase):
         d = document()
         d["facts"]["us-gaap"]["NetCashProvidedByUsedInOperatingActivities"]["units"]["USD"].append(fact(100, "2026-02-15"))
         self.assertEqual(summarize(d, "2026-03-01")["annual_fcf"][0]["free_cash_flow_usd"], 80)
+
+    def test_conflicting_share_counts_fail_closed(self):
+        d = document()
+        rows = d["facts"]["dei"]["EntityCommonStockSharesOutstanding"]["units"]["shares"]
+        rows.append(dict(rows[0], val=11))
+        for order in (rows[:], list(reversed(rows))):
+            rows[:] = order
+            self.assertIsNone(summarize(d, "2026-03-01")["shares"])
+            self.assertEqual(summarize(d, "2026-09-01")["shares"]["value"], 20)
+
+    def test_identical_share_counts_remain_valid(self):
+        d = document()
+        rows = d["facts"]["dei"]["EntityCommonStockSharesOutstanding"]["units"]["shares"]
+        rows.append(dict(rows[0]))
+        self.assertEqual(summarize(d, "2026-03-01")["shares"]["value"], 10)
