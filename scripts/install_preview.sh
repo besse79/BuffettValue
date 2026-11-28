@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+umask 077
 root="$HOME/buffettvalue-preview"
 src="$(cd "$(dirname "$0")/.." && pwd)"
 sha="$(git -C "$src" rev-parse HEAD)"
@@ -41,7 +42,7 @@ if [[ ! -f "$runtime/.ready" ]]; then
  touch "$runtime/.ready"
 fi
 node="$(command -v node)"
-trap 'rollback' ERR
+trap 'rollback; exit 1' ERR
 cat > "$units/buffettvalue-preview-api.service" <<EOF
 [Unit]
 Description=BuffettValue preview API
