@@ -3,15 +3,21 @@ on:
   push:
     branches: [feature/v1-local-dcf-cli]
     paths: ['.github/workflows/wsl-acceptance.yml']
+  pull_request:
+    branches: [main]
+    paths: ['buffettvalue/**', 'tests/**', '.github/workflows/wsl-acceptance.yml']
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   acceptance:
+    if: github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feature/v1-local-dcf-cli' && github.event.pull_request.number == 13)
     runs-on: [self-hosted, Linux]
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v5
         with:
           node-version: '24'
@@ -72,6 +78,20 @@ jobs:
         run: |
           npm install --no-audit --no-fund
           npm run build
+      - name: Verify DCF API research safety
+        run: |
+          python3 - <<'PY'
+          import json
+          from fastapi.testclient import TestClient
+          from buffettvalue.api import app
+          client=TestClient(app)
+          assert client.get('/health').json()['paper_enabled'] is False
+          with open('examples/dcf-example.json') as f: payload=json.load(f)
+          response=client.post('/v1/dcf',json=payload)
+          assert response.status_code==200, response.text
+          assert response.json()['paper_eligible'] is False
+          print('DCF_API_RESEARCH_PASS')
+          PY
       - name: Install and verify local preview
         if: github.ref == 'refs/heads/feature/v1-local-dcf-cli'
         run: bash scripts/install_preview.sh
