@@ -19,7 +19,7 @@ def _facts(document, taxonomy, tag, unit, as_of):
             if filed > as_of or end > filed:
                 continue
             valid.append((row, filed, end))
-        except (KeyError, TypeError, ValueError):
+        except (KeyError, TypeError, ValueError, OverflowError):
             continue
     return valid
 
@@ -63,7 +63,7 @@ def summarize(document, as_of):
     if not isinstance(document, dict):
         raise ValueError("invalid SEC document")
     as_of = date.fromisoformat(as_of) if isinstance(as_of, str) else as_of
-    if not isinstance(as_of, date):
+    if type(as_of) is not date:
         raise ValueError("invalid as_of")
     operating = _annual(document, CASH_TAGS[0], as_of)
     capex = _annual(document, CAPEX_TAGS[0], as_of)
