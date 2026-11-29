@@ -72,7 +72,8 @@ def summarize(document, as_of):
     for period in years:
         op, cap = operating[period], capex[period]
         year = period[1].year
-        annual.append({"year": year, "operating_cash_flow_usd": op["value"],
+        annual.append({"year": year, "period_start": period[0].isoformat(),
+                       "period_end": period[1].isoformat(), "operating_cash_flow_usd": op["value"],
                        "capex_usd": cap["value"], "free_cash_flow_usd": op["value"] - cap["value"],
                        "operating_filed": op["filed"].isoformat(), "capex_filed": cap["filed"].isoformat()})
     return {"cik": str(document.get("cik", "")), "entity_name": str(document.get("entityName", "")),
