@@ -1,0 +1,69 @@
+"""Local, unverified SEC/price research; no execution or certified backtest."""
+from datetime import date, timedelta
+from math import isfinite
+
+from .sec import summarize
+from .valuation import dcf
+
+
+def quality_score(annual_fcf):
+    """Score FCF persistence and growth; require five consecutive fiscal periods."""
+    rows = annual_fcf[-5:]
+    if len(rows) != 5:
+        return {"score": None, "reason": "INSUFFICIENT_HISTORY"}
+    ends = [date.fromisoformat(row["period_end"]) for row in rows]
+    if any(not 330 <= (b - a).days <= 400 for a, b in zip(ends, ends[1:])):
+        return {"score": None, "reason": "NONCONSECUTIVE_HISTORY"}
+    values = [row["free_cash_flow_usd"] for row in rows]
+    positive = sum(value > 0 for value in values)
+    # Five points for positive years and one for growth from first to last.
+    return {"score": positive + int(values[-1] > values[0]),
+            "max_score": 6, "positive_fcf_years": positive,
+            "fcf_grew": values[-1] > values[0]}
+
+
+def backtest(document, prices, *, growth, discount, terminal_growth, years, net_debt_usd):
+    """Value each USD observation using filings available before that date.
+
+    Adjacent price returns are descriptive only: no portfolio, trades, or claim
+    that the supplied historical observations were available point in time.
+    """
+    if not isinstance(prices, list) or len(prices) < 2:
+        raise ValueError("at least two price observations required")
+    # Validate assumptions even when no filing is available for valuation.
+    dcf(1, growth, discount, terminal_growth, years, net_debt_usd, 1, 1)
+    parsed = []
+    for row in prices:
+        try:
+            day = date.fromisoformat(row["date"])
+            price = row["price"]
+            if row["currency"] != "USD" or isinstance(price, bool) or not isinstance(price, (int, float)) or not isfinite(price) or price <= 0:
+                raise ValueError("invalid USD price")
+            if day == date.min:
+                raise ValueError("price date is too early")
+            if parsed and day <= parsed[-1][0]:
+                raise ValueError("prices must be strictly chronological")
+            parsed.append((day, price))
+        except (KeyError, TypeError, OverflowError) as exc:
+            raise ValueError("invalid price observation") from exc
+    observations = []
+    for index, (day, price) in enumerate(parsed):
+        fundamentals = summarize(document, day - timedelta(days=1))
+        annual = fundamentals["annual_fcf"]
+        quality = quality_score(annual)
+        valuation = None
+        if annual and fundamentals["shares"]:
+            valuation = dcf(annual[-1]["free_cash_flow_usd"], growth, discount,
+                            terminal_growth, years, net_debt_usd,
+                            fundamentals["shares"]["value"], price)
+        next_return = parsed[index + 1][1] / price - 1 if index + 1 < len(parsed) else None
+        if next_return is not None and not isfinite(next_return):
+            raise ValueError("non-finite price return")
+        observations.append({"date": day.isoformat(), "price_usd": price,
+                             "fundamentals_as_of": fundamentals["as_of"],
+                             "annual_fcf": annual, "shares": fundamentals["shares"],
+                             "quality": quality, "dcf": valuation,
+                             "next_price_return": next_return})
+    return {"source": "LOCAL_UNVERIFIED_INPUTS", "currency": "USD",
+            "research_only": True, "point_in_time_verified": False,
+            "paper_eligible": False, "observations": observations}

@@ -39,3 +39,30 @@ python3 -m buffettvalue.sec_download --cik 320193 --as-of 2026-06-30
 ```
 
 Le CIK 320193 correspond à Apple Inc. Le fichier est enregistré dans `data/sec/` ; aucune clé API ni source payante n'est nécessaire. La collecte est déclenchée à la demande, sans rafraîchissement intensif. **Ne pas versionner les fichiers SEC téléchargés**. L'analyse reste `RESEARCH_ONLY`, sans prix certifié ni ordre PAPER.
+
+## Recherche historique locale
+
+`buffettvalue.research.backtest` combine un document Company Facts fourni localement,
+des observations de prix USD et des hypothèses DCF explicites. Les prix doivent être
+strictement chronologiques et positifs. Pour chaque date, seuls les dépôts jusqu'à la
+veille sont utilisés : la date SEC ne précise pas l'heure de disponibilité. Le score
+qualité va de 0 à 6 : un point par année de FCF positif sur cinq exercices consécutifs,
+et un point si le FCF du dernier exercice dépasse celui du premier. Un historique
+insuffisant ou discontinu ne produit aucun score. Le DCF utilise le dernier FCF,
+les actions publiées et la dette nette USD fournie par l'utilisateur.
+
+```python
+from buffettvalue.research import backtest
+result = backtest(company_facts, [
+    {"date": "2024-03-01", "price": 100, "currency": "USD"},
+    {"date": "2025-03-01", "price": 110, "currency": "USD"},
+], growth=0.03, discount=0.10, terminal_growth=0.02,
+   years=10, net_debt_usd=0)
+```
+
+Le rendement relie simplement deux observations successives : il ne représente ni
+une stratégie, ni dividendes, frais ou performance investissable. Les prix et la dette
+ne sont pas vérifiés ; les données SEC peuvent être révisées et ne constituent pas une
+archive certifiée point-in-time. Le résultat reste `research_only`,
+`point_in_time_verified=False` et `paper_eligible=False`. Cette fonction n'accède à
+aucun réseau ni base de données et ne convertit pas les devises.
