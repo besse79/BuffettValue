@@ -45,3 +45,14 @@ class ResearchTests(unittest.TestCase):
     def test_missing_fundamentals_does_not_fabricate_valuation(self):
         result = backtest({}, self.prices, **self.assumptions)
         self.assertTrue(all(row['dcf'] is None for row in result['observations']))
+
+    def test_overlapping_periods_cannot_feed_backtest_valuation(self):
+        from test_sec import fact
+        for tag, value in (("NetCashProvidedByUsedInOperatingActivities", 110),
+                           ("PaymentsToAcquirePropertyPlantAndEquipment", 25)):
+            self.doc["facts"]["us-gaap"][tag]["units"]["USD"].append(
+                fact(value, "2026-02-16", start="2025-01-02"))
+        result = backtest(self.doc, self.prices, **self.assumptions)
+        self.assertIsNone(result["observations"][1]["dcf"])
+        self.assertIsNone(result["observations"][1]["quality"]["score"])
+        self.assertFalse(result["paper_eligible"])

@@ -68,8 +68,18 @@ def summarize(document, as_of):
     operating = _annual(document, CASH_TAGS[0], as_of)
     capex = _annual(document, CAPEX_TAGS[0], as_of)
     years = sorted(set(operating) & set(capex))
+    # Different start/end dates can describe overlapping versions of the same
+    # fiscal year. Without a reliable way to choose, exclude every participant.
+    overlapping = set()
+    for index, period in enumerate(years):
+        for other in years[index + 1:]:
+            if other[0] > period[1]:
+                break
+            overlapping.update((period, other))
     annual = []
     for period in years:
+        if period in overlapping:
+            continue
         op, cap = operating[period], capex[period]
         year = period[1].year
         annual.append({"year": year, "period_start": period[0].isoformat(),

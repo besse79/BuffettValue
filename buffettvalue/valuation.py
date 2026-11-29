@@ -12,11 +12,19 @@ def dcf(free_cash_flow: float, growth: float, discount: float,
         raise ValueError('invalid DCF assumptions')
     fcf = free_cash_flow
     present_value = 0.0
-    for year in range(1, years + 1):
-        fcf *= 1 + growth
-        present_value += fcf / (1 + discount) ** year
-    terminal_value = fcf * (1 + terminal_growth) / (discount - terminal_growth)
-    equity_value = present_value + terminal_value / (1 + discount) ** years - net_debt
-    intrinsic = equity_value / shares
-    return {'intrinsic_per_share': intrinsic, 'margin_of_safety': 1 - price / intrinsic if intrinsic > 0 else None,
+    try:
+        for year in range(1, years + 1):
+            fcf *= 1 + growth
+            present_value += fcf / (1 + discount) ** year
+        terminal_value = fcf * (1 + terminal_growth) / (discount - terminal_growth)
+        equity_value = present_value + terminal_value / (1 + discount) ** years - net_debt
+        intrinsic = equity_value / shares
+    except (OverflowError, ZeroDivisionError) as exc:
+        raise ValueError('DCF calculation out of range') from exc
+    if not all(isfinite(x) for x in (fcf, present_value, terminal_value, equity_value, intrinsic)):
+        raise ValueError('DCF calculation out of range')
+    margin = 1 - price / intrinsic if intrinsic > 0 else None
+    if margin is not None and not isfinite(margin):
+        raise ValueError('DCF calculation out of range')
+    return {'intrinsic_per_share': intrinsic, 'margin_of_safety': margin,
             'paper_eligible': False, 'reason': 'FINANCIALS_PUBLICATION_DATES_NOT_VERIFIED'}

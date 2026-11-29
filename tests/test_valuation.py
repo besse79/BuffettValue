@@ -18,3 +18,9 @@ class DCFTest(unittest.TestCase):
    with self.assertRaises(ValueError): dcf(100,0.03,0.10,growth,10,200,100,10)
  def test_boolean_financial_input(self):
   with self.assertRaises(ValueError): dcf(True,0.03,0.10,0.02,10,200,100,10)
+
+ def test_extreme_inputs_do_not_return_nonfinite_values(self):
+  for args in ((1e308, 1., .1, .02, 10, 0, 1, 1),
+               (1, .03, .1, .02, 10, 0, 1e-308, 1e308)):
+   with self.subTest(args=args), self.assertRaises(ValueError):
+    dcf(*args)

@@ -90,3 +90,11 @@ class SecTests(unittest.TestCase):
         rows = d["facts"]["dei"]["EntityCommonStockSharesOutstanding"]["units"]["shares"]
         rows.append(dict(rows[0]))
         self.assertEqual(summarize(d, "2026-03-01")["shares"]["value"], 10)
+
+    def test_overlapping_annual_periods_are_excluded(self):
+        d = document()
+        for tag, value in (("NetCashProvidedByUsedInOperatingActivities", 110),
+                           ("PaymentsToAcquirePropertyPlantAndEquipment", 25)):
+            d["facts"]["us-gaap"][tag]["units"]["USD"].append(
+                fact(value, "2026-02-16", start="2025-01-02"))
+        self.assertEqual(summarize(d, "2026-03-01")["annual_fcf"], [])
