@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 from urllib.request import Request, urlopen
 from .sec import summarize
+from datetime import date
 
 SEC_URL = "https://data.sec.gov/api/xbrl/companyfacts/CIK{cik:010d}.json"
 
@@ -47,6 +48,9 @@ def main(argv=None):
     parser.add_argument("--cache-dir", default="data/sec")
     args = parser.parse_args(argv)
     try:
+        as_of = date.fromisoformat(args.as_of)
+        if as_of.isoformat() != args.as_of or as_of > date.today():
+            raise ValueError("as-of must be a valid ISO date no later than today")
         document, path = fetch_companyfacts(args.cik, os.getenv("SEC_USER_AGENT"), args.cache_dir)
         result = summarize(document, args.as_of)
         result["cache_file"] = str(path)
