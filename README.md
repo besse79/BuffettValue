@@ -66,3 +66,26 @@ ne sont pas vérifiés ; les données SEC peuvent être révisées et ne constit
 archive certifiée point-in-time. Le résultat reste `research_only`,
 `point_in_time_verified=False` et `paper_eligible=False`. Cette fonction n'accède à
 aucun réseau ni base de données et ne convertit pas les devises.
+
+### Évaluation historique d'un filtre de recherche
+
+`screen_backtest` applique, à chaque observation, un seuil de qualité (entier de
+0 à 6) et une marge de sécurité minimale (de 0 inclus à 1 exclu). Elle reprend
+les mêmes données locales et le même décalage de publication que `backtest` :
+
+```python
+from buffettvalue.research import screen_backtest
+result = screen_backtest(company_facts, prices, growth=0.03, discount=0.10,
+                         terminal_growth=0.02, years=10, net_debt_usd=0,
+                         min_quality=5, min_margin=0.2)
+```
+
+`screen_selected` vaut `None` quand le score ou la marge manque, sinon un
+booléen. `selected_intervals` compte les observations sélectionnées ayant un
+prix suivant ; `mean_next_price_return` est la moyenne simple de leurs rendements
+entre prix successifs, ou `None` si aucune n'existe. Le dernier point peut être
+sélectionné mais ne contribue pas à cette moyenne. Les intervalles peuvent avoir
+des durées différentes ; les dividendes, frais, liquidité et biais de sélection
+ne sont pas modélisés. Ce n'est ni un portefeuille ni une performance investissable.
+Les hypothèses et la dette sont fixes sur tout l'historique ; leur disponibilité
+historique n'est pas vérifiée. Résultat strictement réservé à la recherche.

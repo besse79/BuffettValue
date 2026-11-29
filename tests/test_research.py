@@ -56,3 +56,49 @@ class ResearchTests(unittest.TestCase):
         self.assertIsNone(result["observations"][1]["dcf"])
         self.assertIsNone(result["observations"][1]["quality"]["score"])
         self.assertFalse(result["paper_eligible"])
+
+
+class ScreenBacktestTests(unittest.TestCase):
+    def test_screen_uses_only_information_available_before_each_date(self):
+        from buffettvalue.research import screen_backtest
+        from test_sec import fact
+        doc = document()
+        for year in range(2021, 2025):
+            for tag, value in (("NetCashProvidedByUsedInOperatingActivities", 100),
+                               ("PaymentsToAcquirePropertyPlantAndEquipment", 20)):
+                doc["facts"]["us-gaap"][tag]["units"]["USD"].append(
+                    fact(value, f"{year + 1}-02-15", end=f"{year}-12-31", start=f"{year}-01-01"))
+        prices = [{"date": "2026-02-15", "price": 10, "currency": "USD"},
+                  {"date": "2026-03-01", "price": 10, "currency": "USD"},
+                  {"date": "2026-09-01", "price": 12, "currency": "USD"}]
+        result = screen_backtest(doc, prices, growth=.03, discount=.10,
+                                 terminal_growth=.02, years=10, net_debt_usd=0,
+                                 min_quality=5, min_margin=.2)
+        first, second, last = result["observations"]
+        self.assertIsNone(first["screen_selected"])
+        self.assertTrue(second["screen_selected"])
+        self.assertTrue(last["screen_selected"])
+        self.assertEqual(result["screen"]["selected_intervals"], 1)
+        self.assertAlmostEqual(result["screen"]["mean_next_price_return"], .2)
+        self.assertFalse(result["paper_eligible"])
+        self.assertFalse(result["point_in_time_verified"])
+        rejected = screen_backtest(doc, prices, growth=.03, discount=.10,
+                                   terminal_growth=.02, years=10, net_debt_usd=0,
+                                   min_quality=6, min_margin=.2)
+        self.assertFalse(rejected["observations"][1]["screen_selected"])
+        self.assertEqual(rejected["screen"]["selected_intervals"], 0)
+        self.assertIsNone(rejected["screen"]["mean_next_price_return"])
+
+    def test_no_selected_intervals_and_invalid_thresholds(self):
+        from buffettvalue.research import screen_backtest
+        prices = [{"date": "2025-01-01", "price": 1, "currency": "USD"},
+                  {"date": "2025-02-01", "price": 2, "currency": "USD"}]
+        args = dict(growth=.03, discount=.1, terminal_growth=.02, years=10,
+                    net_debt_usd=0, min_quality=5, min_margin=.2)
+        result = screen_backtest({}, prices, **args)
+        self.assertEqual(result["screen"]["selected_intervals"], 0)
+        self.assertIsNone(result["screen"]["mean_next_price_return"])
+        for change in (dict(min_quality=True), dict(min_quality=7),
+                       dict(min_margin=float('nan')), dict(min_margin=1)):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                screen_backtest({}, prices, **dict(args, **change))

@@ -67,3 +67,40 @@ def backtest(document, prices, *, growth, discount, terminal_growth, years, net_
     return {"source": "LOCAL_UNVERIFIED_INPUTS", "currency": "USD",
             "research_only": True, "point_in_time_verified": False,
             "paper_eligible": False, "observations": observations}
+
+
+def screen_backtest(document, prices, *, growth, discount, terminal_growth, years,
+                    net_debt_usd, min_quality, min_margin):
+    """Evaluate a fixed screen against the next observed price interval.
+
+    This is a sequence of hypothetical, independent observations, not a
+    portfolio simulation. Unavailable fundamentals produce no decision.
+    """
+    if type(min_quality) is not int or not 0 <= min_quality <= 6:
+        raise ValueError("min_quality must be an integer between 0 and 6")
+    if (isinstance(min_margin, bool) or not isinstance(min_margin, (int, float))
+            or not isfinite(min_margin) or not 0 <= min_margin < 1):
+        raise ValueError("min_margin must be between 0 inclusive and 1 exclusive")
+    result = backtest(document, prices, growth=growth, discount=discount,
+                      terminal_growth=terminal_growth, years=years,
+                      net_debt_usd=net_debt_usd)
+    eligible_returns = []
+    for observation in result["observations"]:
+        score = observation["quality"]["score"]
+        valuation = observation["dcf"]
+        margin = valuation["margin_of_safety"] if valuation else None
+        if score is None or margin is None:
+            selected = None
+        else:
+            selected = score >= min_quality and margin >= min_margin
+        observation["screen_selected"] = selected
+        if selected and observation["next_price_return"] is not None:
+            eligible_returns.append(observation["next_price_return"])
+    # Divide before summing to avoid overflow for finite individual returns.
+    average = sum(value / len(eligible_returns) for value in eligible_returns) if eligible_returns else None
+    if average is not None and not isfinite(average):
+        raise ValueError("average return out of range")
+    result["screen"] = {"min_quality": min_quality, "min_margin": min_margin,
+                        "selected_intervals": len(eligible_returns),
+                        "mean_next_price_return": average}
+    return result
