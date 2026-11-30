@@ -121,6 +121,8 @@ Une révision partielle peut donc exclure cet exercice jusqu'à ce que les deux 
 proviennent d'un même dépôt. Si les deux faits ne comportent aucun numéro de dépôt,
 leur rapprochement reste accepté pour les fichiers locaux simplifiés, sans vérification
 de provenance ; le résultat reste réservé à la recherche.
+Un doublon sans numéro ne suffit pas à rapprocher des faits lorsque l'un des deux
+comporte aussi un numéro de dépôt : dans ce cas, un numéro commun est nécessaire.
 
 Un investissement négatif dans le fait le plus récent, ou un FCF dont le calcul
 dépasse la plage numérique, rend l'exercice non résolu. Une valeur antérieure ne

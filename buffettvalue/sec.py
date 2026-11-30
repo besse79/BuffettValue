@@ -105,7 +105,8 @@ def summarize(document, as_of):
         # When filing identifiers are supplied, both inputs must come from
         # the same filing. A partial amendment must not silently combine a
         # revised fact with an older filing's other fact.
-        if not op["accessions"] & cap["accessions"]:
+        common = op["accessions"] & cap["accessions"]
+        if not (common - {None}) and not (op["accessions"] == cap["accessions"] == {None}):
             continue
         fcf = op["value"] - cap["value"]
         if not isfinite(fcf):

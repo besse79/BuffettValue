@@ -123,6 +123,23 @@ class SecTests(unittest.TestCase):
                 self.assertEqual(summarize(d, "2026-05-01")["annual_fcf"], [])
 
 class AccessionPairingTests(unittest.TestCase):
+    def test_missing_duplicate_cannot_bridge_conflicting_known_accessions(self):
+        for op_ids, cap_ids, expected in [
+            ((None, "a"), (None, "b"), False),
+            ((None, "a"), (None,), False),
+            ((None,), (None,), True),
+            ((None, "a"), (None, "a"), True),
+        ]:
+            with self.subTest(op_ids=op_ids, cap_ids=cap_ids):
+                d = document()
+                for tag, ids in (("NetCashProvidedByUsedInOperatingActivities", op_ids),
+                                 ("PaymentsToAcquirePropertyPlantAndEquipment", cap_ids)):
+                    rows = d["facts"]["us-gaap"][tag]["units"]["USD"]
+                    rows[:] = [dict(rows[0], accn=accession) for accession in ids]
+                result = summarize(d, "2026-03-01")
+                self.assertEqual(bool(result["annual_fcf"]), expected)
+                self.assertEqual(result["latest_fcf_status"], "AVAILABLE" if expected else "UNRESOLVED")
+
     def test_same_day_duplicate_accessions_are_order_independent(self):
         d = document()
         op = d["facts"]["us-gaap"]["NetCashProvidedByUsedInOperatingActivities"]["units"]["USD"]

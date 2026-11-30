@@ -27,6 +27,21 @@ def inputs():
 
 
 class ResearchCLITests(unittest.TestCase):
+    def test_unidentified_duplicates_cannot_restore_screen_until_matching_filing(self):
+        doc, payload = inputs()
+        for tag, accession in (("NetCashProvidedByUsedInOperatingActivities", "a"),
+                               ("PaymentsToAcquirePropertyPlantAndEquipment", "b")):
+            rows = doc["facts"]["us-gaap"][tag]["units"]["USD"]
+            initial = rows[0]
+            rows[:] = [row for row in rows if row is not initial]
+            rows.extend([dict(initial, accn=accession), dict(initial)])
+        rows = evaluate(doc, payload)["observations"]
+        self.assertEqual(rows[1]["freshness"]["fcf_status"], "UNRESOLVED")
+        self.assertIsNone(rows[1]["quality"]["score"])
+        self.assertIsNone(rows[1]["dcf"])
+        self.assertIsNone(rows[1]["screen_selected"])
+        self.assertTrue(rows[2]["screen_selected"])
+
     def test_end_to_end(self):
         doc, payload = inputs()
         with tempfile.TemporaryDirectory(dir=ROOT) as directory:
