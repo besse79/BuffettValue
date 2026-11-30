@@ -19,8 +19,7 @@ def net_debt(document, as_of):
     for tag in NET_DEBT_TAGS:
         rows[tag] = [(row, filed, end) for row, filed, end in
                      _facts(document, "us-gaap", tag, "USD", as_of)
-                     if row.get("form") in ("10-K", "10-K/A", "10-Q", "10-Q/A")
-                     and "start" not in row]
+                     if row.get("form") in ("10-K", "10-K/A", "10-Q", "10-Q/A")]
     ends = [end for items in rows.values() for _, _, end in items]
     if not ends:
         return {"status": "MISSING"}
@@ -38,6 +37,7 @@ def net_debt(document, as_of):
         # Every latest observation must have a usable filing identifier. A
         # duplicate with a missing identifier cannot establish provenance.
         if (len(values) != 1 or None in values or next(iter(values)) < 0
+                or any("start" in row for row in latest_rows)
                 or any(not isinstance(row.get("accn"), str) or not row["accn"].strip()
                        for row in latest_rows)):
             return {"status": "UNRESOLVED", "period_end": end.isoformat()}

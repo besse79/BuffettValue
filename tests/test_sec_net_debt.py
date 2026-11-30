@@ -1,7 +1,7 @@
 import unittest
 
 from buffettvalue.sec import NET_DEBT_TAGS, net_debt
-from buffettvalue.research import backtest
+from buffettvalue.research import backtest, screen_backtest
 from test_sec import document
 
 
@@ -42,6 +42,40 @@ class SecNetDebtTests(unittest.TestCase):
         rows = doc['facts']['us-gaap'][NET_DEBT_TAGS[0]]['units']['USD']
         rows.append(dict(rows[0], end='2026-12-31', filed='2027-02-15', accn='b'))
         self.assertEqual(net_debt(doc, '2027-03-01')['status'], 'UNRESOLVED')
+
+    def test_duration_balance_fact_suspends_dcf_until_corrected(self):
+        doc = document()
+        add_balance(doc)
+        rows = doc['facts']['us-gaap'][NET_DEBT_TAGS[0]]['units']['USD']
+        rows.append(dict(rows[0], filed='2026-03-01', accn='b', start='2025-01-01'))
+        self.assertEqual(net_debt(doc, '2026-02-28')['value_usd'], 90)
+        self.assertEqual(net_debt(doc, '2026-03-01')['status'], 'UNRESOLVED')
+        add_balance(doc, filed='2026-03-03', accn='c')
+        prices = [{'date': day, 'price': 10, 'currency': 'USD'} for day in
+                  ('2026-03-01', '2026-03-02', '2026-03-04')]
+        result = backtest(doc, prices, growth=.03, discount=.1, terminal_growth=.02,
+                          years=10, net_debt_usd=0, net_debt_source='SEC')
+        first, invalid, corrected = result['observations']
+        self.assertIsNotNone(first['dcf'])
+        self.assertEqual(invalid['net_debt']['status'], 'UNRESOLVED')
+        self.assertIsNone(invalid['dcf'])
+        self.assertEqual(corrected['net_debt']['status'], 'AVAILABLE')
+        self.assertIsNotNone(corrected['dcf'])
+        self.assertTrue(result['research_only'])
+        self.assertFalse(result['paper_eligible'])
+        screened = screen_backtest(doc, prices, growth=.03, discount=.1,
+                                   terminal_growth=.02, years=10, net_debt_usd=0,
+                                   net_debt_source='SEC', min_quality=0, min_margin=0)
+        self.assertIsNone(screened['observations'][1]['screen_selected'])
+
+    def test_newer_duration_only_balance_does_not_fall_back(self):
+        doc = document()
+        add_balance(doc)
+        rows = doc['facts']['us-gaap'][NET_DEBT_TAGS[0]]['units']['USD']
+        rows.append(dict(rows[0], end='2026-12-31', filed='2027-02-15',
+                         accn='b', start='2026-01-01'))
+        self.assertEqual(net_debt(doc, '2027-02-15'),
+                         {'status': 'UNRESOLVED', 'period_end': '2026-12-31'})
 
     def test_research_lag_freshness_and_source_conflict(self):
         doc = document()

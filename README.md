@@ -280,3 +280,7 @@ instantané : une période `start` ou un numéro de dépôt fourni mais mal form
 rend la dernière observation non résolue. Les fichiers simplifiés sans numéro
 de dépôt restent admis pour les actions. Une correction ultérieure peut rétablir
 le DCF ; le score FCF reste indépendant des actions et de la dette.
+
+Un fait de dette SEC portant une date `start` n'est pas un fait instantané valide.
+S'il appartient au dernier bilan ou à sa dernière révision, la dette devient
+`UNRESOLVED` et suspend le DCF et le filtre jusqu'à une correction complète.
