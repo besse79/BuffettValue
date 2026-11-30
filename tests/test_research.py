@@ -220,3 +220,39 @@ class FilingPairingTests(unittest.TestCase):
         self.assertEqual(result["observations"][2]["annual_fcf"][-1]["free_cash_flow_usd"], 900)
         self.assertTrue(result["observations"][2]["screen_selected"])
         self.assertFalse(result["paper_eligible"])
+
+class UnresolvedLatestFcfTests(unittest.TestCase):
+    def test_partial_latest_filing_blocks_old_history_until_completed(self):
+        from buffettvalue.research import screen_backtest
+        from test_sec import fact
+        doc = document()
+        doc['facts']['dei']['EntityCommonStockSharesOutstanding']['units']['shares'] = [
+            {'val': 10, 'filed': '2025-02-15', 'end': '2024-12-31'}]
+        op = doc['facts']['us-gaap']['NetCashProvidedByUsedInOperatingActivities']['units']['USD']
+        cap = doc['facts']['us-gaap']['PaymentsToAcquirePropertyPlantAndEquipment']['units']['USD']
+        op[:] = []
+        cap[:] = []
+        for year in range(2020, 2025):
+            for rows, value in ((op, 100), (cap, 20)):
+                rows.append(dict(fact(value, f'{year+1}-02-15', end=f'{year}-12-31',
+                                      start=f'{year}-01-01'), accn=str(year)))
+        op.append(dict(fact(200, '2026-02-15'), accn='2025'))
+        prices = [dict(date=day, price=10, currency='USD') for day in
+                  ('2026-02-15', '2026-02-16', '2026-03-01')]
+        args = dict(growth=.03, discount=.1, terminal_growth=.02, years=10,
+                    net_debt_usd=0, min_quality=5, min_margin=.2,
+                    max_fcf_age_days=550)
+        result = screen_backtest(doc, prices, **args)
+        before, after, _ = result['observations']
+        self.assertTrue(before['screen_selected'])
+        self.assertEqual(after['freshness']['fcf_status'], 'UNRESOLVED')
+        self.assertEqual(after['quality']['reason'], 'UNRESOLVED_FCF')
+        self.assertIsNone(after['dcf'])
+        self.assertIsNone(after['screen_selected'])
+        self.assertEqual(after['annual_fcf'][-1]['year'], 2024)
+        cap.append(dict(fact(20, '2026-02-20'), accn='2025'))
+        completed = screen_backtest(doc, prices, **args)['observations'][2]
+        self.assertEqual(completed['freshness']['fcf_status'], 'FRESH')
+        self.assertEqual(completed['annual_fcf'][-1]['free_cash_flow_usd'], 180)
+        self.assertTrue(completed['screen_selected'])
+        self.assertFalse(result['paper_eligible'])

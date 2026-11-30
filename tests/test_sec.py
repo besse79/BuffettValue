@@ -142,3 +142,13 @@ class AccessionPairingTests(unittest.TestCase):
             cap[:] = [dict(cap[0], accn=accession)]
             with self.subTest(accession=accession):
                 self.assertEqual(summarize(d, "2026-03-01")["annual_fcf"], [])
+
+class LatestFcfStatusTests(unittest.TestCase):
+    def test_missing_available_and_unresolved_periods(self):
+        d = document()
+        self.assertEqual(summarize(d, '2026-01-01')['latest_fcf_status'], 'MISSING')
+        self.assertEqual(summarize(d, '2026-03-01')['latest_fcf_status'], 'AVAILABLE')
+        rows = d['facts']['us-gaap']['NetCashProvidedByUsedInOperatingActivities']['units']['USD']
+        rows.append(fact(150, '2026-02-15'))
+        self.assertEqual(summarize(d, '2026-03-01')['latest_fcf_status'], 'UNRESOLVED')
+        self.assertEqual(summarize(d, '2026-09-01')['latest_fcf_status'], 'AVAILABLE')

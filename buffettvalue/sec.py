@@ -103,7 +103,15 @@ def summarize(document, as_of):
                        "period_end": period[1].isoformat(), "operating_cash_flow_usd": op["value"],
                        "capex_usd": cap["value"], "free_cash_flow_usd": op["value"] - cap["value"],
                        "operating_filed": op["filed"].isoformat(), "capex_filed": cap["filed"].isoformat()})
-    return {"cik": str(document.get("cik", "")), "entity_name": str(document.get("entityName", "")),
+    # An unresolved newer period must not silently turn an older FCF into the
+    # latest one. Keep the usable history for inspection, and expose whether
+    # its most recent period is actually resolved.
+    latest_period_end = max((period[1] for period in periods), default=None)
+    latest_fcf_status = ("MISSING" if latest_period_end is None else
+                         "AVAILABLE" if annual and date.fromisoformat(annual[-1]["period_end"]) == latest_period_end
+                         else "UNRESOLVED")
+    return {"latest_fcf_status": latest_fcf_status,
+            "cik": str(document.get("cik", "")), "entity_name": str(document.get("entityName", "")),
             "as_of": as_of.isoformat(), "annual_fcf": annual[-10:],
             "shares": _shares(document, as_of), "source": "SEC_COMPANYFACTS",
             "paper_eligible": False, "reason": "SEC_FINANCIALS_ONLY_NO_PRICE_OR_FULL_PIT_VALIDATION"}

@@ -58,10 +58,13 @@ def backtest(document, prices, *, growth, discount, terminal_growth, years, net_
         shares = fundamentals["shares"]
         fcf_age = (day - date.fromisoformat(annual[-1]["period_end"])).days if annual else None
         shares_age = (day - date.fromisoformat(shares["end"])).days if shares else None
-        fcf_status = "MISSING" if fcf_age is None else ("STALE" if fcf_age > max_fcf_age_days else "FRESH")
+        fcf_status = ("UNRESOLVED" if fundamentals["latest_fcf_status"] == "UNRESOLVED" else
+                      "MISSING" if fcf_age is None else
+                      "STALE" if fcf_age > max_fcf_age_days else "FRESH")
         shares_status = "MISSING" if shares_age is None else ("STALE" if shares_age > max_shares_age_days else "FRESH")
         quality = quality_score(annual) if fcf_status == "FRESH" else {
-            "score": None, "reason": "STALE_FCF" if fcf_status == "STALE" else "INSUFFICIENT_HISTORY"}
+            "score": None, "reason": ("UNRESOLVED_FCF" if fcf_status == "UNRESOLVED" else
+                                      "STALE_FCF" if fcf_status == "STALE" else "INSUFFICIENT_HISTORY")}
         valuation = None
         if fcf_status == "FRESH" and shares_status == "FRESH":
             valuation = dcf(annual[-1]["free_cash_flow_usd"], growth, discount,

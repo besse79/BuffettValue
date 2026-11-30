@@ -48,7 +48,7 @@ strictement chronologiques et positifs. Pour chaque date, seuls les dépôts jus
 veille sont utilisés : la date SEC ne précise pas l'heure de disponibilité. Le score
 qualité va de 0 à 6 : un point par année de FCF positif sur cinq exercices consécutifs,
 et un point si le FCF du dernier exercice dépasse celui du premier. Un historique
-insuffisant ou discontinu ne produit aucun score. Les périodes annuelles qui se chevauchent sont exclues lorsque les faits ne permettent pas de les départager, même si une période concurrente ne contient qu’un seul des deux faits ou contient des valeurs contradictoires ; un ancien exercice peut alors rester le dernier FCF disponible. Le DCF utilise le dernier FCF,
+insuffisant ou discontinu ne produit aucun score. Les périodes annuelles qui se chevauchent sont exclues lorsque les faits ne permettent pas de les départager, même si une période concurrente ne contient qu’un seul des deux faits ou contient des valeurs contradictoires ; un ancien exercice peut alors rester visible dans l’historique. Le DCF utilise le dernier FCF,
 les actions publiées et la dette nette USD fournie par l'utilisateur.
 
 ```python
@@ -64,7 +64,7 @@ Par défaut, le dernier exercice et la date de référence du nombre d’actions
 chacun dater de 550 jours au maximum à la date du prix. Les paramètres optionnels
 `max_fcf_age_days` et `max_shares_age_days` permettent de modifier ces limites
 (entiers positifs ou nuls, seuil inclus). Le champ `freshness` indique les âges et
-statuts `FRESH`, `STALE` ou `MISSING` ; un FCF périmé supprime le score et le DCF,
+statuts `FRESH`, `STALE`, `MISSING` ou `UNRESOLVED` ; une période annuelle plus récente non résolue (faits incomplets, contradictoires ou incompatibles) supprime le score et le DCF même si un ancien FCF reste visible. Un FCF périmé supprime également le score et le DCF,
 et des actions périmées suppriment le DCF. Un filtre sans score ou DCF ne prend
 pas de décision. Ces contrôles ne certifient pas les données.
 
