@@ -343,3 +343,46 @@ class InvalidNumericRevisionTests(unittest.TestCase):
                     self.assertIsNone(bad["screen_selected"])
                     self.assertTrue(corrected["screen_selected"])
                     self.assertFalse(result["paper_eligible"])
+
+class DatedDebtTests(unittest.TestCase):
+    def test_debt_availability_controls_valuation_and_screen(self):
+        from buffettvalue.research import screen_backtest
+        from test_sec import fact
+        doc = document()
+        for year in range(2021, 2025):
+            for tag, value in (("NetCashProvidedByUsedInOperatingActivities", 100),
+                               ("PaymentsToAcquirePropertyPlantAndEquipment", 20)):
+                doc["facts"]["us-gaap"][tag]["units"]["USD"].append(
+                    fact(value, f"{year+1}-02-15", end=f"{year}-12-31", start=f"{year}-01-01"))
+        prices = [dict(date=day, price=10, currency="USD") for day in
+                  ("2026-03-01", "2026-03-02", "2026-04-01", "2026-04-02")]
+        history = [dict(available_date="2026-03-01", net_debt_usd=0, currency="USD"),
+                   dict(available_date="2026-04-01", net_debt_usd=100, currency="USD")]
+        result = screen_backtest(doc, prices, growth=.03, discount=.1, terminal_growth=.02,
+                                 years=10, net_debt_usd=999, min_quality=5, min_margin=.2,
+                                 net_debt_history=history)
+        missing, first, filing, revised = result["observations"]
+        self.assertEqual(missing["net_debt"]["status"], "MISSING")
+        self.assertIsNone(missing["dcf"])
+        self.assertIsNone(missing["screen_selected"])
+        self.assertTrue(first["screen_selected"])
+        self.assertEqual(filing["net_debt"]["value_usd"], 0)
+        self.assertEqual(revised["net_debt"]["value_usd"], 100)
+        self.assertAlmostEqual(first["dcf"]["intrinsic_per_share"] -
+                               revised["dcf"]["intrinsic_per_share"], 10)
+        self.assertFalse(result["paper_eligible"])
+
+    def test_invalid_and_empty_debt_history(self):
+        prices = [dict(date=day, price=10, currency="USD") for day in ("2026-03-01", "2026-03-02")]
+        args = dict(growth=.03, discount=.1, terminal_growth=.02, years=10, net_debt_usd=0)
+        base = dict(available_date="2026-02-01", net_debt_usd=0, currency="USD")
+        for history in (None, [], [base]):
+            result = backtest(document(), prices, net_debt_history=history, **args)
+            if history == []:
+                self.assertIsNone(result["observations"][0]["dcf"])
+            else:
+                self.assertIsNotNone(result["observations"][0]["dcf"])
+        for history in ([dict(base, currency="EUR")], [dict(base, net_debt_usd=True)],
+                        [dict(base, net_debt_usd=float("nan"))], [base, base], [{}], "invalid"):
+            with self.subTest(history=history), self.assertRaises(ValueError):
+                backtest(document(), prices, net_debt_history=history, **args)

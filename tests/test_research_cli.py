@@ -150,3 +150,18 @@ class BenchmarkTests(unittest.TestCase):
         result = evaluate(doc, {**payload, 'benchmark_prices': []})
         self.assertEqual(result['screen']['benchmark']['matched_selected_intervals'], 0)
         self.assertIsNone(result['screen']['benchmark']['mean_excess_return'])
+
+class DatedDebtCLITests(unittest.TestCase):
+    def test_evaluate_forwards_dated_debt(self):
+        from buffettvalue.research_cli import evaluate
+        from test_sec import document
+        payload = dict(prices=[dict(date=day, price=10, currency="USD") for day in
+                               ("2026-03-01", "2026-03-02")],
+                       growth=.03, discount=.1, terminal_growth=.02, years=10,
+                       net_debt_usd=0, min_quality=5, min_margin=.2,
+                       net_debt_history=[dict(available_date="2026-03-01",
+                                              net_debt_usd=20, currency="USD")])
+        first, second = evaluate(document(), payload)["observations"]
+        self.assertIsNone(first["dcf"])
+        self.assertEqual(second["net_debt"]["value_usd"], 20)
+        self.assertIsNotNone(second["dcf"])

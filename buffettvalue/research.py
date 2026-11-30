@@ -24,7 +24,8 @@ def quality_score(annual_fcf):
 
 
 def backtest(document, prices, *, growth, discount, terminal_growth, years, net_debt_usd,
-             max_fcf_age_days=550, max_shares_age_days=550):
+             max_fcf_age_days=550, max_shares_age_days=550,
+             net_debt_history=None):
     """Value each USD observation using filings available before that date.
 
     Adjacent price returns are descriptive only: no portfolio, trades, or claim
@@ -37,6 +38,23 @@ def backtest(document, prices, *, growth, discount, terminal_growth, years, net_
             raise ValueError("freshness limits must be non-negative integers")
     # Validate assumptions even when no filing is available for valuation.
     dcf(1, growth, discount, terminal_growth, years, net_debt_usd, 1, 1)
+    debt_rows = None
+    if net_debt_history is not None:
+        if not isinstance(net_debt_history, list):
+            raise ValueError("net_debt_history must be a list")
+        debt_rows = []
+        for row in net_debt_history:
+            try:
+                available = date.fromisoformat(row["available_date"])
+                value = row["net_debt_usd"]
+                if (row["currency"] != "USD" or isinstance(value, bool)
+                        or not isinstance(value, (int, float)) or not isfinite(value)
+                        or (debt_rows and available <= debt_rows[-1][0])):
+                    raise ValueError("invalid net debt observation")
+                debt_rows.append((available, value))
+            except (KeyError, TypeError, OverflowError) as exc:
+                raise ValueError("invalid net debt observation") from exc
+    debt_dates = [item[0] for item in debt_rows] if debt_rows is not None else None
     parsed = []
     for row in prices:
         try:
@@ -67,10 +85,16 @@ def backtest(document, prices, *, growth, discount, terminal_growth, years, net_
         quality = quality_score(annual) if fcf_status == "FRESH" else {
             "score": None, "reason": ("UNRESOLVED_FCF" if fcf_status == "UNRESOLVED" else
                                       "STALE_FCF" if fcf_status == "STALE" else "INSUFFICIENT_HISTORY")}
+        debt = net_debt_usd
+        debt_date = None
+        if debt_rows is not None:
+            position = bisect_left(debt_dates, day) - 1
+            debt = debt_rows[position][1] if position >= 0 else None
+            debt_date = debt_rows[position][0].isoformat() if position >= 0 else None
         valuation = None
-        if fcf_status == "FRESH" and shares_status == "FRESH":
+        if fcf_status == "FRESH" and shares_status == "FRESH" and debt is not None:
             valuation = dcf(annual[-1]["free_cash_flow_usd"], growth, discount,
-                            terminal_growth, years, net_debt_usd,
+                            terminal_growth, years, debt,
                             fundamentals["shares"]["value"], price)
         next_return = parsed[index + 1][1] / price - 1 if index + 1 < len(parsed) else None
         if next_return is not None and not isfinite(next_return):
@@ -82,6 +106,9 @@ def backtest(document, prices, *, growth, discount, terminal_growth, years, net_
                              "freshness": {"fcf_status": fcf_status, "fcf_age_days": fcf_age,
                                            "shares_status": shares_status, "shares_age_days": shares_age},
                              "next_price_return": next_return})
+        if debt_rows is not None:
+            observations[-1]["net_debt"] = {"value_usd": debt, "available_date": debt_date,
+                                             "status": "AVAILABLE" if debt is not None else "MISSING"}
     return {"source": "LOCAL_UNVERIFIED_INPUTS", "currency": "USD",
             "research_only": True, "point_in_time_verified": False,
             "paper_eligible": False,
@@ -93,7 +120,7 @@ def screen_backtest(document, prices, *, growth, discount, terminal_growth, year
                     net_debt_usd, min_quality, min_margin,
                     max_fcf_age_days=550, max_shares_age_days=550,
                     forward_days=None, max_forward_delay_days=None,
-                    benchmark_prices=None):
+                    benchmark_prices=None, net_debt_history=None):
     """Evaluate a fixed screen against the next observed price interval.
 
     This is a sequence of hypothetical, independent observations, not a
@@ -131,7 +158,8 @@ def screen_backtest(document, prices, *, growth, discount, terminal_growth, year
     result = backtest(document, prices, growth=growth, discount=discount,
                       terminal_growth=terminal_growth, years=years,
                       net_debt_usd=net_debt_usd, max_fcf_age_days=max_fcf_age_days,
-                      max_shares_age_days=max_shares_age_days)
+                      max_shares_age_days=max_shares_age_days,
+                      net_debt_history=net_debt_history)
     eligible_returns = []
     selected_without_return = 0
     matched_returns = []

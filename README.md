@@ -172,3 +172,20 @@ flux annuel ou du nombre d'actions est également signalée `UNRESOLVED`. Une va
 antérieure n'est pas utilisée à sa place ; une correction ultérieure peut rétablir
 le calcul après le décalage habituel d'un jour. Ces contrôles ne certifient pas les
 données fournies localement.
+
+### Dette nette datée facultative
+
+Pour éviter d'appliquer une seule dette à toutes les dates, `backtest` et
+`screen_backtest` acceptent `net_debt_history`, également disponible dans le JSON
+CLI : une liste chronologique stricte d'objets comme
+`{"available_date":"2026-02-15","net_debt_usd":100,"currency":"USD"}`.
+Les valeurs peuvent être négatives (trésorerie nette). Une observation utilise la
+valeur dont la date de disponibilité est la plus récente **avant** la date du prix ;
+le jour même est exclu, comme pour les dépôts SEC. Avant la première disponibilité,
+ou avec une liste vide, le DCF et la décision du filtre sont absents. Chaque
+observation affiche la valeur et sa date ou le statut `MISSING`. La valeur requise
+`net_debt_usd` reste une hypothèse fixe utilisée uniquement lorsque l'historique
+est omis. Aucun seuil de péremption n'est appliqué à cette dette : l'utilisateur
+doit fournir et examiner des observations suffisamment récentes. Dates et montants
+restent non vérifiés ; croissance et autres hypothèses restent fixes et tous les
+résultats restent réservés à la recherche.
