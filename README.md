@@ -257,3 +257,12 @@ et leur date. Sans cet historique, le comportement antérieur reste inchangé.
 Les hypothèses fixes restent requises et validées pour compatibilité. Les dates et
 hypothèses fournies ne sont pas vérifiées : ce résultat reste réservé à la recherche
 et ne constitue pas une archive certifiée ni une autorisation d'ordre.
+
+Le paramètre facultatif `max_assumptions_age_days` limite l'âge des hypothèses
+DCF datées ; il exige `assumptions_history` et un entier positif ou nul. L'âge est
+calculé depuis `available_date` jusqu'à la date du prix, avec un seuil inclus.
+Les hypothèses périmées restent visibles avec le statut `STALE` et leur `age_days`,
+mais le DCF et la décision du filtre sont suspendus jusqu'à une nouvelle hypothèse
+disponible. Le jour de disponibilité reste exclu. Sans limite, les hypothèses
+datées restent disponibles sans expiration. Cette limite mesure l'âge déclaré,
+sans vérifier la qualité ou la disponibilité historique des hypothèses.

@@ -26,7 +26,7 @@ def quality_score(annual_fcf):
 def backtest(document, prices, *, growth, discount, terminal_growth, years, net_debt_usd,
              max_fcf_age_days=550, max_shares_age_days=550,
              net_debt_history=None, max_net_debt_age_days=None, net_debt_source=None,
-             assumptions_history=None):
+             assumptions_history=None, max_assumptions_age_days=None):
     """Value each USD observation using filings available before that date.
 
     Adjacent price returns are descriptive only: no portfolio, trades, or claim
@@ -41,6 +41,8 @@ def backtest(document, prices, *, growth, discount, terminal_growth, years, net_
         raise ValueError("invalid or conflicting net debt source")
     if max_net_debt_age_days is not None and (type(max_net_debt_age_days) is not int or max_net_debt_age_days < 0 or (net_debt_history is None and net_debt_source is None)):
         raise ValueError("max_net_debt_age_days requires a history and a non-negative integer")
+    if max_assumptions_age_days is not None and (type(max_assumptions_age_days) is not int or max_assumptions_age_days < 0 or assumptions_history is None):
+        raise ValueError("max_assumptions_age_days requires a history and a non-negative integer")
     # Validate assumptions even when no filing is available for valuation.
     dcf(1, growth, discount, terminal_growth, years, net_debt_usd, 1, 1)
     assumption_rows = None
@@ -129,7 +131,11 @@ def backtest(document, prices, *, growth, discount, terminal_growth, years, net_
             position_assumptions = bisect_left(assumption_dates, day) - 1
             assumptions = assumption_rows[position_assumptions][1] if position_assumptions >= 0 else None
             assumption_date = assumption_rows[position_assumptions][0].isoformat() if position_assumptions >= 0 else None
-        if assumptions is not None and not debt_stale and fcf_status == "FRESH" and shares_status == "FRESH" and debt is not None:
+        assumption_age = ((day - assumption_rows[position_assumptions][0]).days
+                          if assumption_rows is not None and position_assumptions >= 0 else None)
+        assumptions_stale = (assumption_age is not None and max_assumptions_age_days is not None
+                             and assumption_age > max_assumptions_age_days)
+        if assumptions is not None and not assumptions_stale and not debt_stale and fcf_status == "FRESH" and shares_status == "FRESH" and debt is not None:
             valuation = dcf(annual[-1]["free_cash_flow_usd"], *assumptions, debt,
                             fundamentals["shares"]["value"], price)
         next_return = parsed[index + 1][1] / price - 1 if index + 1 < len(parsed) else None
@@ -143,10 +149,11 @@ def backtest(document, prices, *, growth, discount, terminal_growth, years, net_
                                            "shares_status": shares_status, "shares_age_days": shares_age},
                              "next_price_return": next_return})
         if assumption_rows is not None:
-            observations[-1]["dcf_assumptions"] = ({"status": "AVAILABLE", "available_date": assumption_date,
+            observations[-1]["dcf_assumptions"] = ({"status": "STALE" if assumptions_stale else "AVAILABLE", "available_date": assumption_date,
+                "age_days": assumption_age,
                 "growth": assumptions[0], "discount": assumptions[1],
                 "terminal_growth": assumptions[2], "years": assumptions[3]}
-                if assumptions is not None else {"status": "MISSING", "available_date": None})
+                if assumptions is not None else {"status": "MISSING", "available_date": None, "age_days": None})
         if debt_rows is not None:
             observations[-1]["net_debt"] = {"value_usd": debt, "available_date": debt_date,
                                              "status": "STALE" if debt_stale else "AVAILABLE" if debt is not None else "MISSING",
@@ -167,7 +174,7 @@ def screen_backtest(document, prices, *, growth, discount, terminal_growth, year
                     max_fcf_age_days=550, max_shares_age_days=550,
                     forward_days=None, max_forward_delay_days=None,
                     benchmark_prices=None, net_debt_history=None, max_net_debt_age_days=None,
-                    net_debt_source=None, assumptions_history=None):
+                    net_debt_source=None, assumptions_history=None, max_assumptions_age_days=None):
     """Evaluate a fixed screen against the next observed price interval.
 
     This is a sequence of hypothetical, independent observations, not a
@@ -208,7 +215,8 @@ def screen_backtest(document, prices, *, growth, discount, terminal_growth, year
                       max_shares_age_days=max_shares_age_days,
                       net_debt_history=net_debt_history,
                       max_net_debt_age_days=max_net_debt_age_days,
-                      net_debt_source=net_debt_source, assumptions_history=assumptions_history)
+                      net_debt_source=net_debt_source, assumptions_history=assumptions_history,
+                      max_assumptions_age_days=max_assumptions_age_days)
     eligible_returns = []
     rejected_returns = []
     rejected_without_return = 0
