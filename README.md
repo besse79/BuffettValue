@@ -238,3 +238,22 @@ indique les intervalles appariés ou sans indice et les moyennes sur les seuls
 intervalles appariés. Les fenêtres peuvent se chevaucher et les groupes peuvent
 couvrir des dates différentes : ces moyennes ne démontrent pas l'effet causal du
 filtre ni une performance investissable.
+
+### Hypothèses DCF datées facultatives
+
+`assumptions_history` permet de fournir à `backtest`, `screen_backtest` ou dans le
+JSON CLI une liste strictement chronologique, par exemple :
+
+```json
+[{"available_date":"2026-02-15", "growth":0.03, "discount":0.10,
+  "terminal_growth":0.02, "years":10}]
+```
+
+Chaque observation utilise les hypothèses dont la date de disponibilité est la
+plus récente strictement avant celle du prix. Avant la première date, ou si la
+liste est vide, le DCF et la décision sont absents ; les hypothèses fixes requises
+ne servent pas de remplacement. `dcf_assumptions` expose les hypothèses utilisées
+et leur date. Sans cet historique, le comportement antérieur reste inchangé.
+Les hypothèses fixes restent requises et validées pour compatibilité. Les dates et
+hypothèses fournies ne sont pas vérifiées : ce résultat reste réservé à la recherche
+et ne constitue pas une archive certifiée ni une autorisation d'ordre.
