@@ -122,6 +122,11 @@ proviennent d'un même dépôt. Si les deux faits ne comportent aucun numéro de
 leur rapprochement reste accepté pour les fichiers locaux simplifiés, sans vérification
 de provenance ; le résultat reste réservé à la recherche.
 
+Un investissement négatif dans le fait le plus récent, ou un FCF dont le calcul
+dépasse la plage numérique, rend l'exercice non résolu. Une valeur antérieure ne
+remplace pas silencieusement cette révision ; score et DCF sont alors suspendus si
+c'est le dernier exercice, jusqu'à disponibilité de faits utilisables.
+
 ### Horizon de rendement facultatif
 
 Pour comparer des observations à un horizon plus homogène, fournir ensemble les

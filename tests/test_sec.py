@@ -144,6 +144,24 @@ class AccessionPairingTests(unittest.TestCase):
                 self.assertEqual(summarize(d, "2026-03-01")["annual_fcf"], [])
 
 class LatestFcfStatusTests(unittest.TestCase):
+    def test_invalid_later_capex_invalidates_previous_value_until_corrected(self):
+        d = document()
+        cap = d['facts']['us-gaap']['PaymentsToAcquirePropertyPlantAndEquipment']['units']['USD']
+        cap[:] = [fact(20, '2026-02-15'), fact(-5, '2026-04-01'), fact(25, '2026-05-01')]
+        self.assertEqual(summarize(d, '2026-03-31')['annual_fcf'][0]['free_cash_flow_usd'], 80)
+        invalid = summarize(d, '2026-04-01')
+        self.assertEqual(invalid['latest_fcf_status'], 'UNRESOLVED')
+        self.assertEqual(invalid['annual_fcf'], [])
+        self.assertEqual(summarize(d, '2026-05-01')['annual_fcf'][0]['free_cash_flow_usd'], 75)
+
+    def test_overflowing_fcf_is_unresolved(self):
+        d = document()
+        d['facts']['us-gaap']['NetCashProvidedByUsedInOperatingActivities']['units']['USD'] = [fact(-1e308, '2026-02-15')]
+        d['facts']['us-gaap']['PaymentsToAcquirePropertyPlantAndEquipment']['units']['USD'] = [fact(1e308, '2026-02-15')]
+        result = summarize(d, '2026-03-01')
+        self.assertEqual(result['annual_fcf'], [])
+        self.assertEqual(result['latest_fcf_status'], 'UNRESOLVED')
+
     def test_missing_available_and_unresolved_periods(self):
         d = document()
         self.assertEqual(summarize(d, '2026-01-01')['latest_fcf_status'], 'MISSING')

@@ -36,8 +36,6 @@ def _annual(document, tag, as_of):
             continue
         if row.get("form") not in ("10-K", "10-K/A"):
             continue
-        if tag in CAPEX_TAGS and row['val'] < 0:
-            continue
         accession = row.get("accn")
         if accession is not None and (not isinstance(accession, str) or not accession):
             continue
@@ -52,7 +50,8 @@ def _annual(document, tag, as_of):
                 ambiguous.add(year)
             else:
                 previous["accessions"].add(accession)
-    return ({period: value for period, value in result.items() if period not in ambiguous},
+    return ({period: value for period, value in result.items()
+             if period not in ambiguous and not (tag in CAPEX_TAGS and value["value"] < 0)},
             set(result))
 
 def _shares(document, as_of):
@@ -98,10 +97,13 @@ def summarize(document, as_of):
         # revised fact with an older filing's other fact.
         if not op["accessions"] & cap["accessions"]:
             continue
+        fcf = op["value"] - cap["value"]
+        if not isfinite(fcf):
+            continue
         year = period[1].year
         annual.append({"year": year, "period_start": period[0].isoformat(),
                        "period_end": period[1].isoformat(), "operating_cash_flow_usd": op["value"],
-                       "capex_usd": cap["value"], "free_cash_flow_usd": op["value"] - cap["value"],
+                       "capex_usd": cap["value"], "free_cash_flow_usd": fcf,
                        "operating_filed": op["filed"].isoformat(), "capex_filed": cap["filed"].isoformat()})
     # An unresolved newer period must not silently turn an older FCF into the
     # latest one. Keep the usable history for inspection, and expose whether

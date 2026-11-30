@@ -222,6 +222,29 @@ class FilingPairingTests(unittest.TestCase):
         self.assertFalse(result["paper_eligible"])
 
 class UnresolvedLatestFcfTests(unittest.TestCase):
+    def test_negative_capex_revision_blocks_screen_after_filing(self):
+        from buffettvalue.research import screen_backtest
+        from test_sec import fact
+        doc = document()
+        for year in range(2021, 2025):
+            for tag, value in (("NetCashProvidedByUsedInOperatingActivities", 100),
+                               ("PaymentsToAcquirePropertyPlantAndEquipment", 20)):
+                doc['facts']['us-gaap'][tag]['units']['USD'].append(
+                    fact(value, f'{year+1}-02-15', end=f'{year}-12-31', start=f'{year}-01-01'))
+        cap = doc['facts']['us-gaap']['PaymentsToAcquirePropertyPlantAndEquipment']['units']['USD']
+        cap.append(fact(-5, '2026-04-01'))
+        prices = [dict(date=day, price=10, currency='USD') for day in
+                  ('2026-03-01', '2026-04-01', '2026-04-02')]
+        result = screen_backtest(doc, prices, growth=.03, discount=.1, terminal_growth=.02,
+                                 years=10, net_debt_usd=0, min_quality=5, min_margin=.2)
+        self.assertTrue(result['observations'][1]['screen_selected'])
+        after = result['observations'][2]
+        self.assertEqual(after['freshness']['fcf_status'], 'UNRESOLVED')
+        self.assertIsNone(after['quality']['score'])
+        self.assertIsNone(after['dcf'])
+        self.assertIsNone(after['screen_selected'])
+        self.assertFalse(result['paper_eligible'])
+
     def test_partial_latest_filing_blocks_old_history_until_completed(self):
         from buffettvalue.research import screen_backtest
         from test_sec import fact
