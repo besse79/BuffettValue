@@ -5,6 +5,48 @@ from math import isfinite
 CASH_TAGS = ("NetCashProvidedByUsedInOperatingActivities",)
 CAPEX_TAGS = ("PaymentsToAcquirePropertyPlantAndEquipment",)
 SHARES_TAGS = ("CommonStockSharesOutstanding",)
+NET_DEBT_TAGS = ("LongTermDebtCurrent", "LongTermDebtNoncurrent",
+                 "CashAndCashEquivalentsAtCarryingValue")
+
+def net_debt(document, as_of):
+    """Conservative net debt from three explicit, same-filing balance sheet facts."""
+    if not isinstance(document, dict):
+        raise ValueError("invalid SEC document")
+    as_of = date.fromisoformat(as_of) if isinstance(as_of, str) else as_of
+    if type(as_of) is not date:
+        raise ValueError("invalid as_of")
+    rows = {}
+    for tag in NET_DEBT_TAGS:
+        rows[tag] = [(row, filed, end) for row, filed, end in
+                     _facts(document, "us-gaap", tag, "USD", as_of)
+                     if row.get("form") in ("10-K", "10-K/A", "10-Q", "10-Q/A")
+                     and "start" not in row]
+    ends = [end for items in rows.values() for _, _, end in items]
+    if not ends:
+        return {"status": "MISSING"}
+    end = max(ends)
+    chosen = []
+    for tag in NET_DEBT_TAGS:
+        candidates = [(row, filed) for row, filed, day in rows[tag] if day == end]
+        if not candidates:
+            return {"status": "UNRESOLVED", "period_end": end.isoformat()}
+        latest = max(filed for _, filed in candidates)
+        latest_rows = [row for row, filed in candidates if filed == latest]
+        values = {_numeric_value(row) for row in latest_rows}
+        accessions = {row.get("accn") for row in latest_rows
+                      if isinstance(row.get("accn"), str) and row.get("accn")}
+        if len(values) != 1 or None in values or next(iter(values)) < 0 or not accessions:
+            return {"status": "UNRESOLVED", "period_end": end.isoformat()}
+        chosen.append((next(iter(values)), latest, accessions))
+    common = set.intersection(*(item[2] for item in chosen))
+    if not common:
+        return {"status": "UNRESOLVED", "period_end": end.isoformat()}
+    value = chosen[0][0] + chosen[1][0] - chosen[2][0]
+    if not isfinite(value):
+        return {"status": "UNRESOLVED", "period_end": end.isoformat()}
+    return {"status": "AVAILABLE", "value_usd": value, "period_end": end.isoformat(),
+            "filed": max(item[1] for item in chosen).isoformat(),
+            "accession": sorted(common)[0]}
 
 def _facts(document, taxonomy, tag, unit, as_of):
     entries = document.get("facts", {}).get(taxonomy, {}).get(tag, {}).get("units", {}).get(unit, [])

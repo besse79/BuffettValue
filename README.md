@@ -208,3 +208,23 @@ Les résultats habituels restent inchangés. Avec un indice, les moyennes de cet
 section utilisent uniquement les intervalles retenus avec les deux dates d'indice ;
 les intervalles sans indice sont comptés séparément. Ce filtrage ne corrige pas les
 biais de disponibilité et ne représente pas une stratégie ou un portefeuille.
+
+### Dette nette issue des faits SEC (optionnelle)
+
+Pour une approximation fondée sur le bilan SEC, ajouter `"net_debt_source": "SEC"`
+aux paramètres de recherche ou au JSON CLI. Le calcul utilise exclusivement les
+faits instantanés USD `LongTermDebtCurrent`, `LongTermDebtNoncurrent` et
+`CashAndCashEquivalentsAtCarryingValue` : dette courante plus dette non courante
+moins trésorerie. Les trois valeurs doivent être non négatives, porter sur la
+même date de bilan et partager un numéro de dépôt 10-K ou 10-Q. Une composante
+absente, invalide, contradictoire ou issue d'une révision partielle rend la dette
+`UNRESOLVED` et suspend le DCF, sans revenir silencieusement à un bilan antérieur.
+Les dépôts du jour du prix sont exclus. L'option est incompatible avec
+`net_debt_history` ; `net_debt_usd` reste requis pour compatibilité mais n'est
+pas utilisé dans ce mode. `max_net_debt_age_days`, si fourni, mesure l'âge depuis
+la date du bilan et suspend le DCF au-delà du seuil inclus.
+
+Cette formule volontairement limitée ne couvre pas toutes les structures de dette,
+les équivalents de trésorerie ou variantes de tags ; l'absence d'un tag ne signifie
+pas une valeur nulle. Elle ne certifie ni l'exhaustivité ni la disponibilité
+historique des données et reste strictement réservée à la recherche.
