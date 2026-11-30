@@ -273,7 +273,8 @@ class UnresolvedLatestFcfTests(unittest.TestCase):
         self.assertIsNone(after['dcf'])
         self.assertIsNone(after['screen_selected'])
         self.assertEqual(after['annual_fcf'][-1]['year'], 2024)
-        cap.append(dict(fact(20, '2026-02-20'), accn='2025'))
+        op.append(dict(fact(200, '2026-02-20'), accn='2025-amended'))
+        cap.append(dict(fact(20, '2026-02-20'), accn='2025-amended'))
         completed = screen_backtest(doc, prices, **args)['observations'][2]
         self.assertEqual(completed['freshness']['fcf_status'], 'FRESH')
         self.assertEqual(completed['annual_fcf'][-1]['free_cash_flow_usd'], 180)

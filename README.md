@@ -266,3 +266,9 @@ mais le DCF et la décision du filtre sont suspendus jusqu'à une nouvelle hypot
 disponible. Le jour de disponibilité reste exclu. Sans limite, les hypothèses
 datées restent disponibles sans expiration. Cette limite mesure l'âge déclaré,
 sans vérifier la qualité ou la disponibilité historique des hypothèses.
+
+Les numéros de dépôt connus utilisés pour rapprocher les flux annuels ou les
+composantes de dette doivent aussi porter la même date de dépôt. Un numéro
+de dépôt annuel mal formé rend la révision concernée non résolue, sans retour
+automatique à une valeur antérieure. Le décalage d’un jour et la suspension
+du DCF et du filtre continuent de s’appliquer dans la recherche historique.

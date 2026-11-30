@@ -39,7 +39,7 @@ def net_debt(document, as_of):
             return {"status": "UNRESOLVED", "period_end": end.isoformat()}
         chosen.append((next(iter(values)), latest, accessions))
     common = set.intersection(*(item[2] for item in chosen))
-    if not common:
+    if not common or len({item[1] for item in chosen}) != 1:
         return {"status": "UNRESOLVED", "period_end": end.isoformat()}
     value = chosen[0][0] + chosen[1][0] - chosen[2][0]
     if not isfinite(value):
@@ -88,10 +88,11 @@ def _annual(document, tag, as_of):
         if row.get("form") not in ("10-K", "10-K/A"):
             continue
         accession = row.get("accn")
-        if accession is not None and (not isinstance(accession, str) or not accession):
-            continue
+        invalid_accession = accession is not None and (not isinstance(accession, str) or not accession)
         year = (start, end)
-        value = _numeric_value(row)
+        value = None if invalid_accession else _numeric_value(row)
+        if invalid_accession:
+            accession = None
         previous = result.get(year)
         if previous is None or (filed, end) > (previous["filed"], previous["end"]):
             result[year] = {"value": value, "filed": filed, "end": end,
@@ -149,6 +150,9 @@ def summarize(document, as_of):
         # revised fact with an older filing's other fact.
         common = op["accessions"] & cap["accessions"]
         if not (common - {None}) and not (op["accessions"] == cap["accessions"] == {None}):
+            continue
+        # A known accession identifies one filing and therefore one filing date.
+        if common - {None} and op["filed"] != cap["filed"]:
             continue
         fcf = op["value"] - cap["value"]
         if not isfinite(fcf):
