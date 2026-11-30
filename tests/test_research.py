@@ -309,3 +309,37 @@ class ShareRevisionRegressionTests(unittest.TestCase):
                 self.assertEqual(corrected["shares"]["value"], 12)
                 self.assertTrue(corrected["screen_selected"])
                 self.assertFalse(result["paper_eligible"])
+
+class InvalidNumericRevisionTests(unittest.TestCase):
+    def test_invalid_revisions_suspend_and_corrections_restore_research(self):
+        from buffettvalue.research import screen_backtest
+        from test_sec import fact
+        for tag in ("NetCashProvidedByUsedInOperatingActivities",
+                    "PaymentsToAcquirePropertyPlantAndEquipment", "shares"):
+            for invalid in (None, True, "100", float("nan"), 10 ** 400):
+                with self.subTest(tag=tag, invalid=str(invalid)):
+                    doc = document()
+                    for year in range(2021, 2025):
+                        for name, value in (("NetCashProvidedByUsedInOperatingActivities", 100),
+                                            ("PaymentsToAcquirePropertyPlantAndEquipment", 20)):
+                            doc["facts"]["us-gaap"][name]["units"]["USD"].append(
+                                fact(value, f"{year+1}-02-15", end=f"{year}-12-31", start=f"{year}-01-01"))
+                    if tag == "shares":
+                        rows = doc["facts"]["dei"]["EntityCommonStockSharesOutstanding"]["units"]["shares"]
+                        rows.extend([dict(val=invalid, filed="2026-04-01", end="2025-12-31"),
+                                     dict(val=10, filed="2026-05-01", end="2025-12-31")])
+                    else:
+                        rows = doc["facts"]["us-gaap"][tag]["units"]["USD"]
+                        rows.extend([fact(invalid, "2026-04-01"), fact(100 if tag.startswith("Net") else 20, "2026-05-01")])
+                    prices = [dict(date=day, price=10, currency="USD") for day in
+                              ("2026-03-01", "2026-04-01", "2026-04-02", "2026-05-02")]
+                    result = screen_backtest(doc, prices, growth=.03, discount=.1, terminal_growth=.02,
+                                             years=10, net_debt_usd=0, min_quality=5, min_margin=.2)
+                    before, filing, bad, corrected = result["observations"]
+                    self.assertTrue(before["screen_selected"])
+                    self.assertTrue(filing["screen_selected"])
+                    self.assertEqual(bad["freshness"]["shares_status" if tag == "shares" else "fcf_status"], "UNRESOLVED")
+                    self.assertIsNone(bad["dcf"])
+                    self.assertIsNone(bad["screen_selected"])
+                    self.assertTrue(corrected["screen_selected"])
+                    self.assertFalse(result["paper_eligible"])

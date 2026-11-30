@@ -166,3 +166,9 @@ Un nombre d’actions le plus récent nul, négatif ou contradictoire est signal
 la décision du filtre restent suspendus jusqu’à une correction utilisable. La
 date de dépôt est toujours décalée d’un jour dans la recherche historique ;
 le score de qualité FCF reste disponible indépendamment des actions.
+
+Une révision numérique invalide (valeur absente, non numérique ou non finie) d'un
+flux annuel ou du nombre d'actions est également signalée `UNRESOLVED`. Une valeur
+antérieure n'est pas utilisée à sa place ; une correction ultérieure peut rétablir
+le calcul après le décalage habituel d'un jour. Ces contrôles ne certifient pas les
+données fournies localement.

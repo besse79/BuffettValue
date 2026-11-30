@@ -13,15 +13,24 @@ def _facts(document, taxonomy, tag, unit, as_of):
         try:
             filed = date.fromisoformat(row["filed"])
             end = date.fromisoformat(row["end"])
-            value = row["val"]
-            if not isinstance(value, (int, float)) or isinstance(value, bool) or not isfinite(value):
-                continue
             if filed > as_of or end > filed:
                 continue
             valid.append((row, filed, end))
         except (KeyError, TypeError, ValueError, OverflowError):
             continue
     return valid
+
+def _numeric_value(row):
+    """Return a finite number, preserving invalid revisions as unresolved."""
+    value = row.get("val")
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    try:
+        value = float(value)
+        return value if isfinite(value) else None
+    except (OverflowError, ValueError):
+        return None
+
 
 def _annual(document, tag, as_of):
     result = {}
@@ -40,18 +49,20 @@ def _annual(document, tag, as_of):
         if accession is not None and (not isinstance(accession, str) or not accession):
             continue
         year = (start, end)
+        value = _numeric_value(row)
         previous = result.get(year)
         if previous is None or (filed, end) > (previous["filed"], previous["end"]):
-            result[year] = {"value": float(row["val"]), "filed": filed, "end": end,
+            result[year] = {"value": value, "filed": filed, "end": end,
                             "accessions": {accession}}
             ambiguous.discard(year)
         elif filed == previous["filed"]:
-            if float(row["val"]) != previous["value"]:
+            if value != previous["value"]:
                 ambiguous.add(year)
             else:
                 previous["accessions"].add(accession)
     return ({period: value for period, value in result.items()
-             if period not in ambiguous and not (tag in CAPEX_TAGS and value["value"] < 0)},
+             if period not in ambiguous and value["value"] is not None
+             and not (tag in CAPEX_TAGS and value["value"] < 0)},
             set(result))
 
 def _shares(document, as_of):
@@ -60,10 +71,10 @@ def _shares(document, as_of):
     if not rows:
         return None, "MISSING"
     row, filed, end = max(rows, key=lambda r: (r[2], r[1]))
-    values = {r[0]["val"] for r in rows if (r[2], r[1]) == (end, filed)}
-    if len(values) != 1 or row["val"] <= 0:
+    values = {_numeric_value(r[0]) for r in rows if (r[2], r[1]) == (end, filed)}
+    if len(values) != 1 or None in values or next(iter(values)) <= 0:
         return None, "UNRESOLVED"
-    return {"value": float(row["val"]), "filed": filed.isoformat(), "end": end.isoformat()}, "AVAILABLE"
+    return {"value": next(iter(values)), "filed": filed.isoformat(), "end": end.isoformat()}, "AVAILABLE"
 
 def summarize(document, as_of):
     if not isinstance(document, dict):
