@@ -1,4 +1,5 @@
 """Local, unverified SEC/price research; no execution or certified backtest."""
+from bisect import bisect_left
 from datetime import date, timedelta
 from math import isfinite
 
@@ -85,7 +86,8 @@ def backtest(document, prices, *, growth, discount, terminal_growth, years, net_
 
 def screen_backtest(document, prices, *, growth, discount, terminal_growth, years,
                     net_debt_usd, min_quality, min_margin,
-                    max_fcf_age_days=550, max_shares_age_days=550):
+                    max_fcf_age_days=550, max_shares_age_days=550,
+                    forward_days=None, max_forward_delay_days=None):
     """Evaluate a fixed screen against the next observed price interval.
 
     This is a sequence of hypothetical, independent observations, not a
@@ -96,12 +98,21 @@ def screen_backtest(document, prices, *, growth, discount, terminal_growth, year
     if (isinstance(min_margin, bool) or not isinstance(min_margin, (int, float))
             or not isfinite(min_margin) or not 0 <= min_margin < 1):
         raise ValueError("min_margin must be between 0 inclusive and 1 exclusive")
+    if (forward_days is None) != (max_forward_delay_days is None):
+        raise ValueError("forward_days and max_forward_delay_days must be supplied together")
+    if forward_days is not None and (type(forward_days) is not int or forward_days < 1
+                                     or type(max_forward_delay_days) is not int
+                                     or max_forward_delay_days < 0):
+        raise ValueError("invalid forward horizon")
     result = backtest(document, prices, growth=growth, discount=discount,
                       terminal_growth=terminal_growth, years=years,
                       net_debt_usd=net_debt_usd, max_fcf_age_days=max_fcf_age_days,
                       max_shares_age_days=max_shares_age_days)
     eligible_returns = []
-    for observation in result["observations"]:
+    selected_without_return = 0
+    observations = result["observations"]
+    days = [date.fromisoformat(row["date"]).toordinal() for row in observations]
+    for index, observation in enumerate(observations):
         score = observation["quality"]["score"]
         valuation = observation["dcf"]
         margin = valuation["margin_of_safety"] if valuation else None
@@ -110,13 +121,35 @@ def screen_backtest(document, prices, *, growth, discount, terminal_growth, year
         else:
             selected = score >= min_quality and margin >= min_margin
         observation["screen_selected"] = selected
-        if selected and observation["next_price_return"] is not None:
-            eligible_returns.append(observation["next_price_return"])
+        if forward_days is not None:
+            target = days[index] + forward_days
+            endpoint = bisect_left(days, target, lo=index + 1)
+            if endpoint < len(days) and days[endpoint] - target <= max_forward_delay_days:
+                forward_return = observations[endpoint]["price_usd"] / observation["price_usd"] - 1
+                if not isfinite(forward_return):
+                    raise ValueError("non-finite forward price return")
+                observation["forward_return"] = forward_return
+                observation["forward_date"] = observations[endpoint]["date"]
+            else:
+                observation["forward_return"] = None
+                observation["forward_date"] = None
+            interval_return = observation["forward_return"]
+        else:
+            interval_return = observation["next_price_return"]
+        if selected and interval_return is not None:
+            eligible_returns.append(interval_return)
+        elif selected:
+            selected_without_return += 1
     # Divide before summing to avoid overflow for finite individual returns.
     average = sum(value / len(eligible_returns) for value in eligible_returns) if eligible_returns else None
     if average is not None and not isfinite(average):
         raise ValueError("average return out of range")
     result["screen"] = {"min_quality": min_quality, "min_margin": min_margin,
                         "selected_intervals": len(eligible_returns),
-                        "mean_next_price_return": average}
+                        "mean_next_price_return": average if forward_days is None else None}
+    if forward_days is not None:
+        result["screen"].update(forward_days=forward_days,
+                                max_forward_delay_days=max_forward_delay_days,
+                                mean_forward_return=average,
+                                selected_without_forward_return=selected_without_return)
     return result

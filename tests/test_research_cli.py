@@ -65,3 +65,44 @@ class ResearchCLITests(unittest.TestCase):
         result = evaluate(doc, {**payload, "max_fcf_age_days": 0})
         self.assertEqual(result["observations"][1]["freshness"]["fcf_status"], "STALE")
         self.assertIsNone(result["observations"][1]["screen_selected"])
+
+
+class ForwardHorizonTests(unittest.TestCase):
+    def test_forward_horizon_uses_first_price_within_delay_and_reports_censoring(self):
+        doc, payload = inputs()
+        payload["prices"] = [dict(date=day, price=price, currency="USD") for day, price in
+                             [("2026-03-01", 10), ("2026-03-11", 11),
+                              ("2026-03-13", 12), ("2026-03-25", 15)]]
+        result = evaluate(doc, {**payload, "forward_days": 10, "max_forward_delay_days": 2})
+        rows = result["observations"]
+        self.assertEqual(rows[0]["forward_date"], "2026-03-11")
+        self.assertAlmostEqual(rows[0]["forward_return"], .1)
+        self.assertEqual(rows[1]["forward_date"], None)  # 4 days after target
+        self.assertEqual(rows[2]["forward_date"], "2026-03-25")  # boundary
+        self.assertIsNone(rows[3]["forward_return"])
+        self.assertEqual(result["screen"]["selected_intervals"], 2)
+        self.assertEqual(result["screen"]["selected_without_forward_return"], 2)
+        self.assertAlmostEqual(result["screen"]["mean_forward_return"], .175)
+        self.assertIsNone(result["screen"]["mean_next_price_return"])
+        self.assertFalse(result["paper_eligible"])
+
+    def test_future_prices_do_not_change_screen_selection(self):
+        doc, payload = inputs()
+        options = {"forward_days": 180, "max_forward_delay_days": 10}
+        before = evaluate(doc, {**payload, **options})
+        changed = dict(payload, prices=[*payload["prices"][:-1],
+                                       dict(payload["prices"][-1], price=120)])
+        after = evaluate(doc, {**changed, **options})
+        self.assertEqual(before["observations"][1]["screen_selected"],
+                         after["observations"][1]["screen_selected"])
+        self.assertNotEqual(before["observations"][1]["forward_return"],
+                            after["observations"][1]["forward_return"])
+
+    def test_invalid_horizon_rejected(self):
+        doc, payload = inputs()
+        for options in ({"forward_days": 10}, {"max_forward_delay_days": 2},
+                        {"forward_days": 0, "max_forward_delay_days": 0},
+                        {"forward_days": True, "max_forward_delay_days": 0},
+                        {"forward_days": 10, "max_forward_delay_days": -1}):
+            with self.subTest(options=options), self.assertRaises(ValueError):
+                evaluate(doc, {**payload, **options})

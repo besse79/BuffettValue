@@ -8,7 +8,8 @@ from .research import screen_backtest
 
 _REQUIRED = {"prices", "growth", "discount", "terminal_growth", "years",
              "net_debt_usd", "min_quality", "min_margin"}
-_OPTIONAL = {"max_fcf_age_days", "max_shares_age_days"}
+_OPTIONAL = {"max_fcf_age_days", "max_shares_age_days",
+             "forward_days", "max_forward_delay_days"}
 
 
 def evaluate(document, payload):

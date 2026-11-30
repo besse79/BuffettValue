@@ -121,3 +121,21 @@ Une révision partielle peut donc exclure cet exercice jusqu'à ce que les deux 
 proviennent d'un même dépôt. Si les deux faits ne comportent aucun numéro de dépôt,
 leur rapprochement reste accepté pour les fichiers locaux simplifiés, sans vérification
 de provenance ; le résultat reste réservé à la recherche.
+
+### Horizon de rendement facultatif
+
+Pour comparer des observations à un horizon plus homogène, fournir ensemble les
+entiers `forward_days` (strictement positif) et `max_forward_delay_days` (positif
+ou nul) à `screen_backtest` ou dans le JSON de recherche. Pour chaque date, le
+rendement utilise le premier prix observé à partir de la date cible, au plus tard
+`max_forward_delay_days` jours après celle-ci. `forward_date` et `forward_return`
+valent `null` si aucun prix ne respecte ce délai. La moyenne `mean_forward_return`
+ne comprend que les observations sélectionnées avec un prix admissible ;
+`selected_without_forward_return` compte les sélections exclues, y compris en fin
+d'échantillon. `mean_next_price_return` vaut alors `null`. Sans ces paramètres,
+le comportement et la moyenne entre prix successifs restent inchangés.
+
+Les prix futurs servent uniquement au calcul du rendement, jamais à la sélection.
+Les fenêtres peuvent se chevaucher et la disponibilité des prix peut biaiser la
+moyenne ; ni dividendes, frais, ajustements de splits ni transaction ne sont
+modélisés. Les prix doivent être comparables et fournis localement par l'utilisateur.
