@@ -279,3 +279,33 @@ class UnresolvedLatestFcfTests(unittest.TestCase):
         self.assertEqual(completed['annual_fcf'][-1]['free_cash_flow_usd'], 180)
         self.assertTrue(completed['screen_selected'])
         self.assertFalse(result['paper_eligible'])
+
+class ShareRevisionRegressionTests(unittest.TestCase):
+    def test_invalid_latest_shares_suspend_valuation_until_corrected(self):
+        from buffettvalue.research import screen_backtest
+        from test_sec import fact
+        for bad_value in (0, -1):
+            with self.subTest(bad_value=bad_value):
+                doc = document()
+                for year in range(2021, 2025):
+                    for tag, value in (("NetCashProvidedByUsedInOperatingActivities", 100),
+                                       ("PaymentsToAcquirePropertyPlantAndEquipment", 20)):
+                        doc["facts"]["us-gaap"][tag]["units"]["USD"].append(
+                            fact(value, f"{year + 1}-02-15", end=f"{year}-12-31", start=f"{year}-01-01"))
+                shares = doc["facts"]["dei"]["EntityCommonStockSharesOutstanding"]["units"]["shares"]
+                shares[:] = [shares[0], {"val": bad_value, "filed": "2026-04-01", "end": "2025-12-31"},
+                             {"val": 12, "filed": "2026-05-01", "end": "2025-12-31"}]
+                prices = [{"date": day, "price": 10, "currency": "USD"} for day in
+                          ("2026-03-01", "2026-04-01", "2026-04-02", "2026-05-02")]
+                result = screen_backtest(doc, prices, growth=.03, discount=.1, terminal_growth=.02,
+                                         years=10, net_debt_usd=0, min_quality=5, min_margin=.2)
+                before, filing_day, invalid, corrected = result["observations"]
+                self.assertTrue(before["screen_selected"])
+                self.assertTrue(filing_day["screen_selected"])
+                self.assertEqual(invalid["freshness"]["shares_status"], "UNRESOLVED")
+                self.assertIsNone(invalid["shares"])
+                self.assertIsNone(invalid["dcf"])
+                self.assertIsNone(invalid["screen_selected"])
+                self.assertEqual(corrected["shares"]["value"], 12)
+                self.assertTrue(corrected["screen_selected"])
+                self.assertFalse(result["paper_eligible"])

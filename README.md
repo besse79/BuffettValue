@@ -160,3 +160,9 @@ sélections sans rendement de l'action ne sont pas comptées dans ces deux nombr
 Une liste vide est admise et indique une absence de couverture. Les données et la
 comparabilité de l'indice ne sont pas vérifiées ; les résultats restent des
 observations de recherche, sans dividendes, frais ni stratégie investissable.
+
+Un nombre d’actions le plus récent nul, négatif ou contradictoire est signalé
+`UNRESOLVED` : aucun ancien nombre ne le remplace silencieusement. Le DCF et
+la décision du filtre restent suspendus jusqu’à une correction utilisable. La
+date de dépôt est toujours décalée d’un jour dans la recherche historique ;
+le score de qualité FCF reste disponible indépendamment des actions.

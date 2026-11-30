@@ -170,3 +170,16 @@ class LatestFcfStatusTests(unittest.TestCase):
         rows.append(fact(150, '2026-02-15'))
         self.assertEqual(summarize(d, '2026-03-01')['latest_fcf_status'], 'UNRESOLVED')
         self.assertEqual(summarize(d, '2026-09-01')['latest_fcf_status'], 'AVAILABLE')
+
+class SharesStatusTests(unittest.TestCase):
+    def test_missing_conflicting_and_corrected_shares(self):
+        d = document()
+        self.assertEqual(summarize(d, "2026-01-01")["shares_status"], "MISSING")
+        rows = d["facts"]["dei"]["EntityCommonStockSharesOutstanding"]["units"]["shares"]
+        rows.append(dict(rows[0], val=0))
+        for order in (rows[:], list(reversed(rows))):
+            rows[:] = order
+            result = summarize(d, "2026-03-01")
+            self.assertEqual(result["shares_status"], "UNRESOLVED")
+            self.assertIsNone(result["shares"])
+        self.assertEqual(summarize(d, "2026-09-01")["shares_status"], "AVAILABLE")

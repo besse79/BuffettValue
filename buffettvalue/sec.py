@@ -57,14 +57,13 @@ def _annual(document, tag, as_of):
 def _shares(document, as_of):
     rows = _facts(document, "dei", "EntityCommonStockSharesOutstanding", "shares", as_of)
     rows += _facts(document, "us-gaap", "CommonStockSharesOutstanding", "shares", as_of)
-    rows = [r for r in rows if r[0]["val"] > 0]
     if not rows:
-        return None
+        return None, "MISSING"
     row, filed, end = max(rows, key=lambda r: (r[2], r[1]))
     values = {r[0]["val"] for r in rows if (r[2], r[1]) == (end, filed)}
-    if len(values) != 1:
-        return None  # Conflicting latest share counts cannot support a valuation.
-    return {"value": float(row["val"]), "filed": filed.isoformat(), "end": end.isoformat()}
+    if len(values) != 1 or row["val"] <= 0:
+        return None, "UNRESOLVED"
+    return {"value": float(row["val"]), "filed": filed.isoformat(), "end": end.isoformat()}, "AVAILABLE"
 
 def summarize(document, as_of):
     if not isinstance(document, dict):
@@ -112,8 +111,9 @@ def summarize(document, as_of):
     latest_fcf_status = ("MISSING" if latest_period_end is None else
                          "AVAILABLE" if annual and date.fromisoformat(annual[-1]["period_end"]) == latest_period_end
                          else "UNRESOLVED")
-    return {"latest_fcf_status": latest_fcf_status,
+    shares, shares_status = _shares(document, as_of)
+    return {"latest_fcf_status": latest_fcf_status, "shares_status": shares_status,
             "cik": str(document.get("cik", "")), "entity_name": str(document.get("entityName", "")),
             "as_of": as_of.isoformat(), "annual_fcf": annual[-10:],
-            "shares": _shares(document, as_of), "source": "SEC_COMPANYFACTS",
+            "shares": shares, "source": "SEC_COMPANYFACTS",
             "paper_eligible": False, "reason": "SEC_FINANCIALS_ONLY_NO_PRICE_OR_FULL_PIT_VALIDATION"}

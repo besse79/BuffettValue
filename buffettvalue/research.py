@@ -61,7 +61,9 @@ def backtest(document, prices, *, growth, discount, terminal_growth, years, net_
         fcf_status = ("UNRESOLVED" if fundamentals["latest_fcf_status"] == "UNRESOLVED" else
                       "MISSING" if fcf_age is None else
                       "STALE" if fcf_age > max_fcf_age_days else "FRESH")
-        shares_status = "MISSING" if shares_age is None else ("STALE" if shares_age > max_shares_age_days else "FRESH")
+        shares_status = ("UNRESOLVED" if fundamentals["shares_status"] == "UNRESOLVED" else
+                         "MISSING" if shares_age is None else
+                         "STALE" if shares_age > max_shares_age_days else "FRESH")
         quality = quality_score(annual) if fcf_status == "FRESH" else {
             "score": None, "reason": ("UNRESOLVED_FCF" if fcf_status == "UNRESOLVED" else
                                       "STALE_FCF" if fcf_status == "STALE" else "INSUFFICIENT_HISTORY")}
