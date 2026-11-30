@@ -60,6 +60,28 @@ class ResearchCLITests(unittest.TestCase):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 evaluate(doc, bad)
 
+    def test_dated_debt_freshness_controls_screen_and_recovers(self):
+        doc, payload = inputs()
+        payload["prices"] = [dict(date=day, price=10, currency="USD") for day in
+                             ("2026-03-01", "2026-03-02", "2026-03-03", "2026-03-04")]
+        payload["net_debt_history"] = [
+            dict(available_date="2026-02-28", net_debt_usd=0, currency="USD"),
+            dict(available_date="2026-03-03", net_debt_usd=0, currency="USD")]
+        payload["max_net_debt_age_days"] = 2
+        rows = evaluate(doc, payload)["observations"]
+        self.assertEqual([r["net_debt"]["status"] for r in rows],
+                         ["AVAILABLE", "AVAILABLE", "STALE", "AVAILABLE"])
+        self.assertEqual([r["net_debt"]["age_days"] for r in rows], [1, 2, 3, 1])
+        self.assertTrue(rows[1]["screen_selected"])
+        self.assertIsNone(rows[2]["dcf"])
+        self.assertIsNone(rows[2]["screen_selected"])
+        self.assertTrue(rows[3]["screen_selected"])
+        for limit in (-1, True, 1.5, "2"):
+            with self.subTest(limit=limit), self.assertRaises(ValueError):
+                evaluate(doc, {**payload, "max_net_debt_age_days": limit})
+        with self.assertRaises(ValueError):
+            evaluate(doc, {**inputs()[1], "max_net_debt_age_days": 2})
+
     def test_optional_freshness_limits_are_forwarded(self):
         doc, payload = inputs()
         result = evaluate(doc, {**payload, "max_fcf_age_days": 0})

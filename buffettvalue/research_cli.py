@@ -10,7 +10,7 @@ _REQUIRED = {"prices", "growth", "discount", "terminal_growth", "years",
              "net_debt_usd", "min_quality", "min_margin"}
 _OPTIONAL = {"max_fcf_age_days", "max_shares_age_days",
              "forward_days", "max_forward_delay_days", "benchmark_prices",
-             "net_debt_history"}
+             "net_debt_history", "max_net_debt_age_days"}
 
 
 def evaluate(document, payload):

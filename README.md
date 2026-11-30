@@ -185,7 +185,12 @@ le jour même est exclu, comme pour les dépôts SEC. Avant la première disponi
 ou avec une liste vide, le DCF et la décision du filtre sont absents. Chaque
 observation affiche la valeur et sa date ou le statut `MISSING`. La valeur requise
 `net_debt_usd` reste une hypothèse fixe utilisée uniquement lorsque l'historique
-est omis. Aucun seuil de péremption n'est appliqué à cette dette : l'utilisateur
-doit fournir et examiner des observations suffisamment récentes. Dates et montants
+est omis. Le paramètre facultatif `max_net_debt_age_days` (entier positif ou nul) impose
+un âge maximal inclus, calculé depuis la date de disponibilité jusqu'à la date
+du prix. Une dette `STALE` reste visible avec son `age_days`, mais suspend le DCF
+et la décision du filtre jusqu'à une observation récente. Ce paramètre exige un
+historique ; sans lui, aucune limite n'est appliquée. Une date de disponibilité
+n'est pas nécessairement la date économique du bilan : ce contrôle ne certifie
+pas la fraîcheur réelle de la dette. Dates et montants
 restent non vérifiés ; croissance et autres hypothèses restent fixes et tous les
 résultats restent réservés à la recherche.

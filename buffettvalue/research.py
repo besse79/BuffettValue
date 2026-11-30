@@ -25,7 +25,7 @@ def quality_score(annual_fcf):
 
 def backtest(document, prices, *, growth, discount, terminal_growth, years, net_debt_usd,
              max_fcf_age_days=550, max_shares_age_days=550,
-             net_debt_history=None):
+             net_debt_history=None, max_net_debt_age_days=None):
     """Value each USD observation using filings available before that date.
 
     Adjacent price returns are descriptive only: no portfolio, trades, or claim
@@ -36,6 +36,8 @@ def backtest(document, prices, *, growth, discount, terminal_growth, years, net_
     for age in (max_fcf_age_days, max_shares_age_days):
         if type(age) is not int or age < 0:
             raise ValueError("freshness limits must be non-negative integers")
+    if max_net_debt_age_days is not None and (type(max_net_debt_age_days) is not int or max_net_debt_age_days < 0 or net_debt_history is None):
+        raise ValueError("max_net_debt_age_days requires a history and a non-negative integer")
     # Validate assumptions even when no filing is available for valuation.
     dcf(1, growth, discount, terminal_growth, years, net_debt_usd, 1, 1)
     debt_rows = None
@@ -91,8 +93,10 @@ def backtest(document, prices, *, growth, discount, terminal_growth, years, net_
             position = bisect_left(debt_dates, day) - 1
             debt = debt_rows[position][1] if position >= 0 else None
             debt_date = debt_rows[position][0].isoformat() if position >= 0 else None
+        debt_age = (day - debt_rows[position][0]).days if debt_rows is not None and position >= 0 else None
+        debt_stale = debt_age is not None and max_net_debt_age_days is not None and debt_age > max_net_debt_age_days
         valuation = None
-        if fcf_status == "FRESH" and shares_status == "FRESH" and debt is not None:
+        if not debt_stale and fcf_status == "FRESH" and shares_status == "FRESH" and debt is not None:
             valuation = dcf(annual[-1]["free_cash_flow_usd"], growth, discount,
                             terminal_growth, years, debt,
                             fundamentals["shares"]["value"], price)
@@ -108,7 +112,8 @@ def backtest(document, prices, *, growth, discount, terminal_growth, years, net_
                              "next_price_return": next_return})
         if debt_rows is not None:
             observations[-1]["net_debt"] = {"value_usd": debt, "available_date": debt_date,
-                                             "status": "AVAILABLE" if debt is not None else "MISSING"}
+                                             "status": "STALE" if debt_stale else "AVAILABLE" if debt is not None else "MISSING",
+                                             "age_days": debt_age}
     return {"source": "LOCAL_UNVERIFIED_INPUTS", "currency": "USD",
             "research_only": True, "point_in_time_verified": False,
             "paper_eligible": False,
@@ -120,7 +125,7 @@ def screen_backtest(document, prices, *, growth, discount, terminal_growth, year
                     net_debt_usd, min_quality, min_margin,
                     max_fcf_age_days=550, max_shares_age_days=550,
                     forward_days=None, max_forward_delay_days=None,
-                    benchmark_prices=None, net_debt_history=None):
+                    benchmark_prices=None, net_debt_history=None, max_net_debt_age_days=None):
     """Evaluate a fixed screen against the next observed price interval.
 
     This is a sequence of hypothetical, independent observations, not a
@@ -159,7 +164,8 @@ def screen_backtest(document, prices, *, growth, discount, terminal_growth, year
                       terminal_growth=terminal_growth, years=years,
                       net_debt_usd=net_debt_usd, max_fcf_age_days=max_fcf_age_days,
                       max_shares_age_days=max_shares_age_days,
-                      net_debt_history=net_debt_history)
+                      net_debt_history=net_debt_history,
+                      max_net_debt_age_days=max_net_debt_age_days)
     eligible_returns = []
     selected_without_return = 0
     matched_returns = []
