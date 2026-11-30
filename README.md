@@ -17,7 +17,7 @@ python3 -m buffettvalue --input examples/dcf-example.json
 python3 -m unittest discover -s tests -v
 ```
 
-**Limites bloquantes pour la V1 complète :** chiffres manuels non datés et non certifiés ; pas encore d'ingestion SEC, d'analyse historique 5–10 ans, de suivi de portefeuille ni d'ordres PAPER. L'interface ne donne aucun signal d'achat automatisé.
+**Limites bloquantes pour la V1 complète :** chiffres manuels non datés et non certifiés ; ingestion SEC et analyse historique limitées ; pas de suivi de portefeuille ni d'ordres PAPER. L'interface ne donne aucun signal d'achat automatisé.
 
 ## Import d'un fichier SEC Company Facts
 
@@ -59,6 +59,14 @@ result = backtest(company_facts, [
 ], growth=0.03, discount=0.10, terminal_growth=0.02,
    years=10, net_debt_usd=0)
 ```
+
+Par défaut, le dernier exercice et la date de référence du nombre d’actions doivent
+chacun dater de 550 jours au maximum à la date du prix. Les paramètres optionnels
+`max_fcf_age_days` et `max_shares_age_days` permettent de modifier ces limites
+(entiers positifs ou nuls, seuil inclus). Le champ `freshness` indique les âges et
+statuts `FRESH`, `STALE` ou `MISSING` ; un FCF périmé supprime le score et le DCF,
+et des actions périmées suppriment le DCF. Un filtre sans score ou DCF ne prend
+pas de décision. Ces contrôles ne certifient pas les données.
 
 Le rendement relie simplement deux observations successives : il ne représente ni
 une stratégie, ni dividendes, frais ou performance investissable. Les prix et la dette

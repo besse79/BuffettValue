@@ -102,3 +102,43 @@ class ScreenBacktestTests(unittest.TestCase):
                        dict(min_margin=float('nan')), dict(min_margin=1)):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 screen_backtest({}, prices, **dict(args, **change))
+
+class FreshnessTests(unittest.TestCase):
+    def test_expired_fundamentals_do_not_produce_screen_decisions(self):
+        from buffettvalue.research import screen_backtest
+        from test_sec import fact
+        doc = document()
+        for year in range(2021, 2025):
+            for tag, value in (("NetCashProvidedByUsedInOperatingActivities", 100),
+                               ("PaymentsToAcquirePropertyPlantAndEquipment", 20)):
+                doc["facts"]["us-gaap"][tag]["units"]["USD"].append(
+                    fact(value, f"{year + 1}-02-15", end=f"{year}-12-31", start=f"{year}-01-01"))
+        prices = [{"date": "2026-03-01", "price": 10, "currency": "USD"},
+                  {"date": "2027-07-05", "price": 12, "currency": "USD"},
+                  {"date": "2027-07-06", "price": 13, "currency": "USD"}]
+        result = screen_backtest(doc, prices, growth=.03, discount=.1,
+                                 terminal_growth=.02, years=10, net_debt_usd=0,
+                                 min_quality=5, min_margin=.2)
+        first, boundary, expired = result["observations"]
+        self.assertTrue(first["screen_selected"])
+        self.assertEqual(boundary["freshness"]["fcf_age_days"], 551)
+        self.assertEqual(boundary["freshness"]["fcf_status"], "STALE")
+        self.assertEqual(expired["quality"]["reason"], "STALE_FCF")
+        self.assertIsNone(expired["dcf"])
+        self.assertIsNone(expired["screen_selected"])
+        self.assertEqual(result["screen"]["selected_intervals"], 1)
+
+    def test_independent_limits_and_inclusive_boundary(self):
+        prices = [{"date": "2026-03-01", "price": 10, "currency": "USD"},
+                  {"date": "2026-03-02", "price": 11, "currency": "USD"}]
+        args = dict(growth=.03, discount=.1, terminal_growth=.02, years=10, net_debt_usd=0)
+        result = backtest(document(), prices, max_fcf_age_days=60, max_shares_age_days=59, **args)
+        first = result["observations"][0]
+        self.assertEqual(first["freshness"]["fcf_age_days"], 60)
+        self.assertEqual(first["freshness"]["fcf_status"], "FRESH")
+        self.assertEqual(first["freshness"]["shares_status"], "STALE")
+        self.assertIsNone(first["dcf"])
+        self.assertEqual(result["observations"][1]["freshness"]["fcf_status"], "STALE")
+        for invalid in (-1, True, 1.5):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                backtest({}, prices, max_fcf_age_days=invalid, **args)

@@ -22,7 +22,8 @@ def quality_score(annual_fcf):
             "fcf_grew": values[-1] > values[0]}
 
 
-def backtest(document, prices, *, growth, discount, terminal_growth, years, net_debt_usd):
+def backtest(document, prices, *, growth, discount, terminal_growth, years, net_debt_usd,
+             max_fcf_age_days=550, max_shares_age_days=550):
     """Value each USD observation using filings available before that date.
 
     Adjacent price returns are descriptive only: no portfolio, trades, or claim
@@ -30,6 +31,9 @@ def backtest(document, prices, *, growth, discount, terminal_growth, years, net_
     """
     if not isinstance(prices, list) or len(prices) < 2:
         raise ValueError("at least two price observations required")
+    for age in (max_fcf_age_days, max_shares_age_days):
+        if type(age) is not int or age < 0:
+            raise ValueError("freshness limits must be non-negative integers")
     # Validate assumptions even when no filing is available for valuation.
     dcf(1, growth, discount, terminal_growth, years, net_debt_usd, 1, 1)
     parsed = []
@@ -50,9 +54,15 @@ def backtest(document, prices, *, growth, discount, terminal_growth, years, net_
     for index, (day, price) in enumerate(parsed):
         fundamentals = summarize(document, day - timedelta(days=1))
         annual = fundamentals["annual_fcf"]
-        quality = quality_score(annual)
+        shares = fundamentals["shares"]
+        fcf_age = (day - date.fromisoformat(annual[-1]["period_end"])).days if annual else None
+        shares_age = (day - date.fromisoformat(shares["end"])).days if shares else None
+        fcf_status = "MISSING" if fcf_age is None else ("STALE" if fcf_age > max_fcf_age_days else "FRESH")
+        shares_status = "MISSING" if shares_age is None else ("STALE" if shares_age > max_shares_age_days else "FRESH")
+        quality = quality_score(annual) if fcf_status == "FRESH" else {
+            "score": None, "reason": "STALE_FCF" if fcf_status == "STALE" else "INSUFFICIENT_HISTORY"}
         valuation = None
-        if annual and fundamentals["shares"]:
+        if fcf_status == "FRESH" and shares_status == "FRESH":
             valuation = dcf(annual[-1]["free_cash_flow_usd"], growth, discount,
                             terminal_growth, years, net_debt_usd,
                             fundamentals["shares"]["value"], price)
@@ -63,14 +73,19 @@ def backtest(document, prices, *, growth, discount, terminal_growth, years, net_
                              "fundamentals_as_of": fundamentals["as_of"],
                              "annual_fcf": annual, "shares": fundamentals["shares"],
                              "quality": quality, "dcf": valuation,
+                             "freshness": {"fcf_status": fcf_status, "fcf_age_days": fcf_age,
+                                           "shares_status": shares_status, "shares_age_days": shares_age},
                              "next_price_return": next_return})
     return {"source": "LOCAL_UNVERIFIED_INPUTS", "currency": "USD",
             "research_only": True, "point_in_time_verified": False,
-            "paper_eligible": False, "observations": observations}
+            "paper_eligible": False,
+            "freshness_limits_days": {"fcf": max_fcf_age_days, "shares": max_shares_age_days},
+            "observations": observations}
 
 
 def screen_backtest(document, prices, *, growth, discount, terminal_growth, years,
-                    net_debt_usd, min_quality, min_margin):
+                    net_debt_usd, min_quality, min_margin,
+                    max_fcf_age_days=550, max_shares_age_days=550):
     """Evaluate a fixed screen against the next observed price interval.
 
     This is a sequence of hypothetical, independent observations, not a
@@ -83,7 +98,8 @@ def screen_backtest(document, prices, *, growth, discount, terminal_growth, year
         raise ValueError("min_margin must be between 0 inclusive and 1 exclusive")
     result = backtest(document, prices, growth=growth, discount=discount,
                       terminal_growth=terminal_growth, years=years,
-                      net_debt_usd=net_debt_usd)
+                      net_debt_usd=net_debt_usd, max_fcf_age_days=max_fcf_age_days,
+                      max_shares_age_days=max_shares_age_days)
     eligible_returns = []
     for observation in result["observations"]:
         score = observation["quality"]["score"]
