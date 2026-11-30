@@ -38,13 +38,20 @@ def _annual(document, tag, as_of):
             continue
         if tag in CAPEX_TAGS and row['val'] < 0:
             continue
+        accession = row.get("accn")
+        if accession is not None and (not isinstance(accession, str) or not accession):
+            continue
         year = (start, end)
         previous = result.get(year)
         if previous is None or (filed, end) > (previous["filed"], previous["end"]):
-            result[year] = {"value": float(row["val"]), "filed": filed, "end": end}
+            result[year] = {"value": float(row["val"]), "filed": filed, "end": end,
+                            "accessions": {accession}}
             ambiguous.discard(year)
-        elif filed == previous["filed"] and float(row["val"]) != previous["value"]:
-            ambiguous.add(year)
+        elif filed == previous["filed"]:
+            if float(row["val"]) != previous["value"]:
+                ambiguous.add(year)
+            else:
+                previous["accessions"].add(accession)
     return ({period: value for period, value in result.items() if period not in ambiguous},
             set(result))
 
@@ -86,6 +93,11 @@ def summarize(document, as_of):
         if period in overlapping:
             continue
         op, cap = operating[period], capex[period]
+        # When filing identifiers are supplied, both inputs must come from
+        # the same filing. A partial amendment must not silently combine a
+        # revised fact with an older filing's other fact.
+        if not op["accessions"] & cap["accessions"]:
+            continue
         year = period[1].year
         annual.append({"year": year, "period_start": period[0].isoformat(),
                        "period_end": period[1].isoformat(), "operating_cash_flow_usd": op["value"],

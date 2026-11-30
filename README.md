@@ -114,3 +114,10 @@ l'API Python. Toutes les hypothèses sont explicites et fixes sur l'historique.
 Le résultat JSON est écrit sur la sortie standard ; les erreurs sont écrites sur
 la sortie d'erreur avec un code de retour 2. Les fichiers et prix fournis ne sont
 pas certifiés : les résultats restent réservés à la recherche, sans ordre.
+
+Les flux opérationnels et investissements du même exercice sont associés uniquement
+si leurs faits retenus partagent un numéro de dépôt (`accn`) lorsqu'il est fourni.
+Une révision partielle peut donc exclure cet exercice jusqu'à ce que les deux faits
+proviennent d'un même dépôt. Si les deux faits ne comportent aucun numéro de dépôt,
+leur rapprochement reste accepté pour les fichiers locaux simplifiés, sans vérification
+de provenance ; le résultat reste réservé à la recherche.

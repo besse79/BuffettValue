@@ -121,3 +121,24 @@ class SecTests(unittest.TestCase):
                 self.assertEqual(summarize(d, "2026-04-01")["annual_fcf"], [])
                 rows.append(fact(130, "2026-05-01", start="2025-01-02"))
                 self.assertEqual(summarize(d, "2026-05-01")["annual_fcf"], [])
+
+class AccessionPairingTests(unittest.TestCase):
+    def test_same_day_duplicate_accessions_are_order_independent(self):
+        d = document()
+        op = d["facts"]["us-gaap"]["NetCashProvidedByUsedInOperatingActivities"]["units"]["USD"]
+        cap = d["facts"]["us-gaap"]["PaymentsToAcquirePropertyPlantAndEquipment"]["units"]["USD"]
+        op[:] = [dict(op[0], accn="a"), dict(op[0], accn="b")]
+        cap[:] = [dict(cap[0], accn="b")]
+        for rows in (op[:], list(reversed(op))):
+            op[:] = rows
+            self.assertEqual(summarize(d, "2026-03-01")["annual_fcf"][0]["free_cash_flow_usd"], 80)
+
+    def test_missing_or_different_accession_does_not_pair_with_known_filing(self):
+        for accession in (None, "other"):
+            d = document()
+            op = d["facts"]["us-gaap"]["NetCashProvidedByUsedInOperatingActivities"]["units"]["USD"]
+            cap = d["facts"]["us-gaap"]["PaymentsToAcquirePropertyPlantAndEquipment"]["units"]["USD"]
+            op[:] = [dict(op[0], accn="original")]
+            cap[:] = [dict(cap[0], accn=accession)]
+            with self.subTest(accession=accession):
+                self.assertEqual(summarize(d, "2026-03-01")["annual_fcf"], [])

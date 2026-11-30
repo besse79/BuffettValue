@@ -191,3 +191,32 @@ class PartialOverlapScreenTests(unittest.TestCase):
         self.assertIsNone(after["screen_selected"])
         self.assertEqual(result["screen"]["selected_intervals"], 2)
         self.assertFalse(result["paper_eligible"])
+
+class FilingPairingTests(unittest.TestCase):
+    def test_partial_amendment_cannot_create_synthetic_fcf_or_screen(self):
+        from buffettvalue.research import screen_backtest
+        from test_sec import fact
+        doc = document()
+        for year in range(2021, 2025):
+            for tag, value in (("NetCashProvidedByUsedInOperatingActivities", 100),
+                               ("PaymentsToAcquirePropertyPlantAndEquipment", 20)):
+                doc["facts"]["us-gaap"][tag]["units"]["USD"].append(
+                    dict(fact(value, f"{year + 1}-02-15", end=f"{year}-12-31", start=f"{year}-01-01"), accn=f"filing-{year}"))
+        op = doc["facts"]["us-gaap"]["NetCashProvidedByUsedInOperatingActivities"]["units"]["USD"]
+        cap = doc["facts"]["us-gaap"]["PaymentsToAcquirePropertyPlantAndEquipment"]["units"]["USD"]
+        op[:] = [dict(op[0], accn="original"), dict(op[1], accn="amendment"), *op[2:]]
+        cap[:] = [dict(cap[0], accn="original"), *cap[2:]]
+        prices = [{"date": day, "price": 10, "currency": "USD"}
+                  for day in ("2026-03-01", "2026-08-15", "2026-08-16")]
+        args = dict(growth=.03, discount=.1, terminal_growth=.02, years=10,
+                    net_debt_usd=0, min_quality=5, min_margin=.2)
+        result = screen_backtest(doc, prices, **args)
+        self.assertTrue(result["observations"][0]["screen_selected"])
+        self.assertTrue(result["observations"][1]["screen_selected"])
+        self.assertEqual(result["observations"][2]["annual_fcf"][-1]["year"], 2024)
+        self.assertIsNone(result["observations"][2]["screen_selected"])
+        cap.append(dict(fact(99, "2026-08-15"), accn="amendment"))
+        result = screen_backtest(doc, prices, **args)
+        self.assertEqual(result["observations"][2]["annual_fcf"][-1]["free_cash_flow_usd"], 900)
+        self.assertTrue(result["observations"][2]["screen_selected"])
+        self.assertFalse(result["paper_eligible"])
