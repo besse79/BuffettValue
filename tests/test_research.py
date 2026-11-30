@@ -386,3 +386,47 @@ class DatedDebtTests(unittest.TestCase):
                         [dict(base, net_debt_usd=float("nan"))], [base, base], [{}], "invalid"):
             with self.subTest(history=history), self.assertRaises(ValueError):
                 backtest(document(), prices, net_debt_history=history, **args)
+
+class NonOverlappingResearchTests(unittest.TestCase):
+    def test_forward_windows_coverage_and_matched_benchmark(self):
+        from buffettvalue.research import screen_backtest
+        from test_sec import fact
+        doc = document()
+        for year in range(2021, 2025):
+            for tag, value in (("NetCashProvidedByUsedInOperatingActivities", 100),
+                               ("PaymentsToAcquirePropertyPlantAndEquipment", 20)):
+                doc["facts"]["us-gaap"][tag]["units"]["USD"].append(
+                    fact(value, f"{year + 1}-02-15", end=f"{year}-12-31", start=f"{year}-01-01"))
+        prices = [dict(date=day, price=price, currency="USD") for day, price in
+                  (("2026-02-15", 10), ("2026-03-01", 10), ("2026-03-11", 11),
+                   ("2026-03-21", 12), ("2026-03-31", 15), ("2026-04-10", 16))]
+        benchmark = [dict(date=day, price=price, currency="USD") for day, price in
+                     (("2026-03-01", 100), ("2026-03-21", 110))]
+        result = screen_backtest(doc, prices, growth=.03, discount=.1, terminal_growth=.02,
+                                 years=10, net_debt_usd=0, min_quality=5, min_margin=.2,
+                                 forward_days=20, max_forward_delay_days=0,
+                                 benchmark_prices=benchmark)
+        screen = result["screen"]
+        self.assertEqual(screen["coverage"], {"observations": 6, "selected": 5,
+                                             "rejected": 0, "undecidable": 1,
+                                             "selected_without_return": 2})
+        self.assertEqual(screen["selected_intervals"], 3)
+        independent = screen["non_overlapping"]
+        self.assertEqual(independent["selected_intervals"], 2)
+        self.assertEqual(independent["skipped_overlapping_intervals"], 1)
+        self.assertAlmostEqual(independent["mean_return"], ((12 / 10 - 1) + (16 / 12 - 1)) / 2)
+        self.assertEqual(independent["benchmark"]["matched_selected_intervals"], 1)
+        self.assertEqual(independent["benchmark"]["selected_intervals_without_benchmark"], 1)
+        self.assertAlmostEqual(independent["benchmark"]["mean_excess_return"], .1)
+        self.assertFalse(result["paper_eligible"])
+
+    def test_no_decisions_have_empty_non_overlapping_summary(self):
+        from buffettvalue.research import screen_backtest
+        prices = [dict(date=day, price=10, currency="USD") for day in
+                  ("2026-03-01", "2026-03-02")]
+        result = screen_backtest({}, prices, growth=.03, discount=.1, terminal_growth=.02,
+                                 years=10, net_debt_usd=0, min_quality=5, min_margin=.2,
+                                 benchmark_prices=[])
+        self.assertEqual(result["screen"]["coverage"]["undecidable"], 2)
+        self.assertIsNone(result["screen"]["non_overlapping"]["mean_return"])
+        self.assertIsNone(result["screen"]["non_overlapping"]["benchmark"]["mean_excess_return"])

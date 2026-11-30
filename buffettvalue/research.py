@@ -171,6 +171,10 @@ def screen_backtest(document, prices, *, growth, discount, terminal_growth, year
     matched_returns = []
     unmatched_benchmark = 0
     observations = result["observations"]
+    non_overlapping_returns = []
+    non_overlapping_matched = []
+    non_overlapping_skipped = 0
+    last_endpoint = None
     days = [date.fromisoformat(row["date"]).toordinal() for row in observations]
     for index, observation in enumerate(observations):
         score = observation["quality"]["score"]
@@ -216,6 +220,16 @@ def screen_backtest(document, prices, *, growth, discount, terminal_growth, year
                     matched_returns.append((interval_return, benchmark_return, excess_return))
         if selected and interval_return is not None:
             eligible_returns.append(interval_return)
+            # Greedily keep the earliest selected interval whose start is at
+            # or after the previous endpoint. This is descriptive, not a portfolio.
+            endpoint_index = endpoint if forward_days is not None else index + 1
+            if last_endpoint is None or index >= last_endpoint:
+                non_overlapping_returns.append(interval_return)
+                last_endpoint = endpoint_index
+                if benchmark is not None and benchmark_return is not None:
+                    non_overlapping_matched.append((interval_return, benchmark_return, excess_return))
+            else:
+                non_overlapping_skipped += 1
         elif selected:
             selected_without_return += 1
     # Divide before summing to avoid overflow for finite individual returns.
@@ -225,6 +239,35 @@ def screen_backtest(document, prices, *, growth, discount, terminal_growth, year
     result["screen"] = {"min_quality": min_quality, "min_margin": min_margin,
                         "selected_intervals": len(eligible_returns),
                         "mean_next_price_return": average if forward_days is None else None}
+    result["screen"]["coverage"] = {
+        "observations": len(observations),
+        "selected": sum(row["screen_selected"] is True for row in observations),
+        "rejected": sum(row["screen_selected"] is False for row in observations),
+        "undecidable": sum(row["screen_selected"] is None for row in observations),
+        "selected_without_return": selected_without_return,
+    }
+    count_non_overlapping = len(non_overlapping_returns)
+    non_overlapping_mean = (sum(value / count_non_overlapping for value in non_overlapping_returns)
+                            if count_non_overlapping else None)
+    if non_overlapping_mean is not None and not isfinite(non_overlapping_mean):
+        raise ValueError("non-overlapping average return out of range")
+    result["screen"]["non_overlapping"] = {
+        "selected_intervals": count_non_overlapping,
+        "skipped_overlapping_intervals": non_overlapping_skipped,
+        "mean_return": non_overlapping_mean,
+    }
+    if benchmark is not None:
+        matched_count = len(non_overlapping_matched)
+        means = [sum(row[i] / matched_count for row in non_overlapping_matched) if matched_count else None
+                 for i in range(3)]
+        if any(value is not None and not isfinite(value) for value in means):
+            raise ValueError("non-overlapping benchmark average out of range")
+        result["screen"]["non_overlapping"]["benchmark"] = {
+            "matched_selected_intervals": matched_count,
+            "selected_intervals_without_benchmark": count_non_overlapping - matched_count,
+            "mean_asset_return": means[0], "mean_benchmark_return": means[1],
+            "mean_excess_return": means[2],
+        }
     if forward_days is not None:
         result["screen"].update(forward_days=forward_days,
                                 max_forward_delay_days=max_forward_delay_days,

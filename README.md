@@ -196,3 +196,15 @@ n'est pas nécessairement la date économique du bilan : ce contrôle ne certifi
 pas la fraîcheur réelle de la dette. Dates et montants
 restent non vérifiés ; croissance et autres hypothèses restent fixes et tous les
 résultats restent réservés à la recherche.
+
+La section `screen.coverage` compte toutes les observations sélectionnées, rejetées
+ou indécidables, ainsi que les sélections sans rendement disponible. La section
+`screen.non_overlapping` fournit une seconde moyenne descriptive : elle retient
+chronologiquement le premier intervalle sélectionné avec rendement disponible,
+puis le premier dont le début est égal ou postérieur à la fin du précédent. Les
+intervalles sélectionnés qui se chevauchent sont comptés dans
+`skipped_overlapping_intervals` ; ceux sans rendement ne bloquent pas les suivants.
+Les résultats habituels restent inchangés. Avec un indice, les moyennes de cette
+section utilisent uniquement les intervalles retenus avec les deux dates d'indice ;
+les intervalles sans indice sont comptés séparément. Ce filtrage ne corrige pas les
+biais de disponibilité et ne représente pas une stratégie ou un portefeuille.
