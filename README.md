@@ -294,3 +294,12 @@ le DCF ; le score FCF reste indépendant des actions et de la dette.
 Un fait de dette SEC portant une date `start` n'est pas un fait instantané valide.
 S'il appartient au dernier bilan ou à sa dernière révision, la dette devient
 `UNRESOLVED` et suspend le DCF et le filtre jusqu'à une correction complète.
+
+Chaque FCF annuel expose `accession`, le numéro de dépôt commun aux deux flux,
+ou `null` si les deux faits simplifiés sont sans numéro. Les actions exposent
+`accessions` pour les numéros connus des observations retenues et
+`provenance_complete`, faux si l'une d'elles ne porte pas de numéro. Ces champs
+permettent de retracer les entrées sans certifier leur provenance. Un numéro
+annuel composé uniquement d'espaces est invalide et rend la dernière révision
+non résolue ; une correction ultérieure peut rétablir le score et le DCF après
+le décalage d'un jour.

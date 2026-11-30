@@ -92,7 +92,7 @@ def _annual(document, tag, as_of):
         if row.get("form") not in ("10-K", "10-K/A"):
             continue
         accession = row.get("accn")
-        invalid_accession = accession is not None and (not isinstance(accession, str) or not accession)
+        invalid_accession = accession is not None and (not isinstance(accession, str) or not accession.strip())
         year = (start, end)
         value = None if invalid_accession else _numeric_value(row)
         if invalid_accession:
@@ -127,7 +127,9 @@ def _shares(document, as_of):
                    (not isinstance(row["accn"], str) or not row["accn"].strip()))
                    for row in latest_rows)):
         return None, "UNRESOLVED"
-    return {"value": next(iter(values)), "filed": filed.isoformat(), "end": end.isoformat()}, "AVAILABLE"
+    return {"value": next(iter(values)), "filed": filed.isoformat(), "end": end.isoformat(),
+            "accessions": sorted({row["accn"] for row in latest_rows if row.get("accn") is not None}),
+            "provenance_complete": all(row.get("accn") is not None for row in latest_rows)}, "AVAILABLE"
 
 def summarize(document, as_of):
     if not isinstance(document, dict):
@@ -171,7 +173,8 @@ def summarize(document, as_of):
         annual.append({"year": year, "period_start": period[0].isoformat(),
                        "period_end": period[1].isoformat(), "operating_cash_flow_usd": op["value"],
                        "capex_usd": cap["value"], "free_cash_flow_usd": fcf,
-                       "operating_filed": op["filed"].isoformat(), "capex_filed": cap["filed"].isoformat()})
+                       "operating_filed": op["filed"].isoformat(), "capex_filed": cap["filed"].isoformat(),
+                       "accession": sorted(common - {None})[0] if common - {None} else None})
     # An unresolved newer period must not silently turn an older FCF into the
     # latest one. Keep the usable history for inspection, and expose whether
     # its most recent period is actually resolved.
