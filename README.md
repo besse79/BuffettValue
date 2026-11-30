@@ -228,3 +228,13 @@ Cette formule volontairement limitée ne couvre pas toutes les structures de det
 les équivalents de trésorerie ou variantes de tags ; l'absence d'un tag ne signifie
 pas une valeur nulle. Elle ne certifie ni l'exhaustivité ni la disponibilité
 historique des données et reste strictement réservée à la recherche.
+
+La section `screen.rejected` décrit aussi les observations pour lesquelles le filtre
+renvoie explicitement `false` : nombre d'intervalles avec rendement, nombre sans
+rendement et moyenne des rendements. Elle utilise les mêmes dates de rendement
+que les sélections, y compris l'horizon facultatif. Les observations indécidables
+n'appartiennent à aucun des deux groupes. Avec un indice, `rejected.benchmark`
+indique les intervalles appariés ou sans indice et les moyennes sur les seuls
+intervalles appariés. Les fenêtres peuvent se chevaucher et les groupes peuvent
+couvrir des dates différentes : ces moyennes ne démontrent pas l'effet causal du
+filtre ni une performance investissable.

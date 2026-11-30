@@ -181,6 +181,10 @@ def screen_backtest(document, prices, *, growth, discount, terminal_growth, year
                       max_net_debt_age_days=max_net_debt_age_days,
                       net_debt_source=net_debt_source)
     eligible_returns = []
+    rejected_returns = []
+    rejected_without_return = 0
+    rejected_matched = []
+    rejected_unmatched = 0
     selected_without_return = 0
     matched_returns = []
     unmatched_benchmark = 0
@@ -232,6 +236,16 @@ def screen_backtest(document, prices, *, growth, discount, terminal_growth, year
                     unmatched_benchmark += 1
                 else:
                     matched_returns.append((interval_return, benchmark_return, excess_return))
+        if selected is False:
+            if interval_return is None:
+                rejected_without_return += 1
+            else:
+                rejected_returns.append(interval_return)
+                if benchmark is not None:
+                    if benchmark_return is None:
+                        rejected_unmatched += 1
+                    else:
+                        rejected_matched.append((interval_return, benchmark_return, excess_return))
         if selected and interval_return is not None:
             eligible_returns.append(interval_return)
             # Greedily keep the earliest selected interval whose start is at
@@ -260,6 +274,28 @@ def screen_backtest(document, prices, *, growth, discount, terminal_growth, year
         "undecidable": sum(row["screen_selected"] is None for row in observations),
         "selected_without_return": selected_without_return,
     }
+    rejected_count = len(rejected_returns)
+    rejected_mean = (sum(value / rejected_count for value in rejected_returns)
+                     if rejected_count else None)
+    if rejected_mean is not None and not isfinite(rejected_mean):
+        raise ValueError("rejected average return out of range")
+    result["screen"]["rejected"] = {
+        "intervals": rejected_count,
+        "without_return": rejected_without_return,
+        "mean_return": rejected_mean,
+    }
+    if benchmark is not None:
+        count = len(rejected_matched)
+        means = [sum(row[i] / count for row in rejected_matched) if count else None
+                 for i in range(3)]
+        if any(value is not None and not isfinite(value) for value in means):
+            raise ValueError("rejected benchmark average out of range")
+        result["screen"]["rejected"]["benchmark"] = {
+            "matched_intervals": count,
+            "intervals_without_benchmark": rejected_unmatched,
+            "mean_asset_return": means[0], "mean_benchmark_return": means[1],
+            "mean_excess_return": means[2],
+        }
     count_non_overlapping = len(non_overlapping_returns)
     non_overlapping_mean = (sum(value / count_non_overlapping for value in non_overlapping_returns)
                             if count_non_overlapping else None)
