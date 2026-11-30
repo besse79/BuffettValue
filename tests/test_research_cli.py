@@ -1,0 +1,67 @@
+import json
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+from buffettvalue.research_cli import evaluate
+from test_sec import document, fact
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def inputs():
+    doc = document()
+    for year in range(2021, 2025):
+        for tag, value in (("NetCashProvidedByUsedInOperatingActivities", 100),
+                           ("PaymentsToAcquirePropertyPlantAndEquipment", 20)):
+            doc["facts"]["us-gaap"][tag]["units"]["USD"].append(
+                fact(value, f"{year + 1}-02-15", end=f"{year}-12-31", start=f"{year}-01-01"))
+    payload = {"prices": [{"date": "2026-02-15", "price": 10, "currency": "USD"},
+                          {"date": "2026-03-01", "price": 10, "currency": "USD"},
+                          {"date": "2026-09-01", "price": 12, "currency": "USD"}],
+               "growth": .03, "discount": .1, "terminal_growth": .02, "years": 10,
+               "net_debt_usd": 0, "min_quality": 5, "min_margin": .2}
+    return doc, payload
+
+
+class ResearchCLITests(unittest.TestCase):
+    def test_end_to_end(self):
+        doc, payload = inputs()
+        with tempfile.TemporaryDirectory(dir=ROOT) as directory:
+            facts = Path(directory) / "facts.json"
+            config = Path(directory) / "input.json"
+            facts.write_text(json.dumps(doc), encoding="utf-8")
+            config.write_text(json.dumps(payload), encoding="utf-8")
+            command = [sys.executable, "-m", "buffettvalue.research_cli", "--company-facts", str(facts), "--input", str(config)]
+            run = subprocess.run(command, cwd=ROOT, text=True, capture_output=True)
+            self.assertEqual(run.returncode, 0, run.stderr)
+            result = json.loads(run.stdout)
+            first, second, last = result["observations"]
+            self.assertIsNone(first["screen_selected"])
+            self.assertEqual(second["annual_fcf"][-1]["free_cash_flow_usd"], 80)
+            self.assertEqual(second["quality"]["score"], 5)
+            self.assertTrue(second["screen_selected"])
+            self.assertEqual(last["annual_fcf"][-1]["free_cash_flow_usd"], 900)
+            self.assertAlmostEqual(result["screen"]["mean_next_price_return"], .2)
+            self.assertFalse(result["paper_eligible"])
+            self.assertFalse(result["point_in_time_verified"])
+            config.write_text('{"prices": []}', encoding="utf-8")
+            failed = subprocess.run(command, cwd=ROOT, text=True, capture_output=True)
+            self.assertEqual(failed.returncode, 2)
+            self.assertEqual(failed.stdout, "")
+            self.assertIn("RESEARCH_ERROR", failed.stderr)
+
+    def test_rejects_extra_and_missing_assumptions(self):
+        doc, payload = inputs()
+        for bad in ({**payload, "paper_eligible": True},
+                    {key: value for key, value in payload.items() if key != "net_debt_usd"}):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                evaluate(doc, bad)
+
+    def test_optional_freshness_limits_are_forwarded(self):
+        doc, payload = inputs()
+        result = evaluate(doc, {**payload, "max_fcf_age_days": 0})
+        self.assertEqual(result["observations"][1]["freshness"]["fcf_status"], "STALE")
+        self.assertIsNone(result["observations"][1]["screen_selected"])

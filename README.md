@@ -97,3 +97,20 @@ des durées différentes ; les dividendes, frais, liquidité et biais de sélect
 ne sont pas modélisés. Ce n'est ni un portefeuille ni une performance investissable.
 Les hypothèses et la dette sont fixes sur tout l'historique ; leur disponibilité
 historique n'est pas vérifiée. Résultat strictement réservé à la recherche.
+
+### Ligne de commande de recherche hors ligne
+
+Le même filtre est accessible sans réseau ni base de données :
+
+```bash
+python3 -m buffettvalue.research_cli --company-facts companyfacts.json --input research.json
+```
+
+`research.json` contient `prices` (liste d'objets `date`, `price`, `currency`,
+avec `currency` égal à `USD`), `growth`, `discount`, `terminal_growth`, `years`,
+`net_debt_usd`, `min_quality` et `min_margin`. Les limites facultatives
+`max_fcf_age_days` et `max_shares_age_days` ont les mêmes valeurs par défaut que
+l'API Python. Toutes les hypothèses sont explicites et fixes sur l'historique.
+Le résultat JSON est écrit sur la sortie standard ; les erreurs sont écrites sur
+la sortie d'erreur avec un code de retour 2. Les fichiers et prix fournis ne sont
+pas certifiés : les résultats restent réservés à la recherche, sans ordre.
