@@ -106,3 +106,47 @@ class ForwardHorizonTests(unittest.TestCase):
                         {"forward_days": 10, "max_forward_delay_days": -1}):
             with self.subTest(options=options), self.assertRaises(ValueError):
                 evaluate(doc, {**payload, **options})
+
+
+class BenchmarkTests(unittest.TestCase):
+    def test_matched_intervals_and_missing_benchmark_are_reported(self):
+        doc, payload = inputs()
+        payload['prices'] = [dict(date=day, price=price, currency='USD') for day, price in
+                             [('2026-03-01', 10), ('2026-03-11', 12),
+                              ('2026-03-21', 15), ('2026-03-31', 18)]]
+        benchmark = [dict(date=day, price=price, currency='USD') for day, price in
+                     [('2026-03-01', 100), ('2026-03-11', 110), ('2026-03-31', 120)]]
+        result = evaluate(doc, {**payload, 'benchmark_prices': benchmark})
+        stats = result['screen']['benchmark']
+        self.assertEqual(stats['matched_selected_intervals'], 1)
+        self.assertEqual(stats['selected_intervals_without_benchmark'], 2)
+        self.assertAlmostEqual(stats['mean_asset_return'], .2)
+        self.assertAlmostEqual(stats['mean_benchmark_return'], .1)
+        self.assertAlmostEqual(stats['mean_excess_return'], .1)
+        self.assertIsNone(result['observations'][1]['benchmark_return'])
+        self.assertTrue(result['observations'][1]['screen_selected'])
+        self.assertFalse(result['paper_eligible'])
+
+    def test_forward_horizon_matches_asset_endpoint_not_benchmark_calendar(self):
+        doc, payload = inputs()
+        payload['prices'] = [dict(date=day, price=price, currency='USD') for day, price in
+                             [('2026-03-01', 10), ('2026-03-12', 12), ('2026-03-25', 15)]]
+        benchmark = [dict(date=day, price=price, currency='USD') for day, price in
+                     [('2026-03-01', 100), ('2026-03-11', 105), ('2026-03-12', 110)]]
+        result = evaluate(doc, {**payload, 'benchmark_prices': benchmark,
+                                'forward_days': 10, 'max_forward_delay_days': 2})
+        self.assertEqual(result['observations'][0]['forward_date'], '2026-03-12')
+        self.assertAlmostEqual(result['observations'][0]['benchmark_return'], .1)
+        self.assertEqual(result['screen']['benchmark']['matched_selected_intervals'], 1)
+        self.assertEqual(result['screen']['selected_without_forward_return'], 2)
+
+    def test_invalid_benchmark_and_empty_coverage(self):
+        doc, payload = inputs()
+        for benchmark in ('bad', [dict(date='2026-03-01', price=1, currency='EUR')],
+                          [dict(date='2026-03-01', price=True, currency='USD')],
+                          [dict(date='2026-03-01', price=1, currency='USD')] * 2):
+            with self.subTest(benchmark=benchmark), self.assertRaises(ValueError):
+                evaluate(doc, {**payload, 'benchmark_prices': benchmark})
+        result = evaluate(doc, {**payload, 'benchmark_prices': []})
+        self.assertEqual(result['screen']['benchmark']['matched_selected_intervals'], 0)
+        self.assertIsNone(result['screen']['benchmark']['mean_excess_return'])

@@ -139,3 +139,19 @@ Les prix futurs servent uniquement au calcul du rendement, jamais à la sélecti
 Les fenêtres peuvent se chevaucher et la disponibilité des prix peut biaiser la
 moyenne ; ni dividendes, frais, ajustements de splits ni transaction ne sont
 modélisés. Les prix doivent être comparables et fournis localement par l'utilisateur.
+
+### Comparaison facultative à un indice
+
+Le paramètre `benchmark_prices` de `screen_backtest`, également accepté dans le
+JSON de recherche, contient une liste locale d'observations `date`, `price` et
+`currency` (`USD`), strictement chronologiques et de prix positifs. Pour chaque
+intervalle de prix de l'action, le rendement de l'indice utilise exactement les
+mêmes dates de début et de fin, y compris avec l'horizon facultatif ; aucune
+interpolation n'est effectuée. `benchmark_return` et `excess_return` sont `null`
+si une date manque. La section `screen.benchmark` donne les moyennes de rendement
+de l'action, de l'indice et de leur différence sur les seuls intervalles sélectionnés
+et appariés, ainsi que les nombres d'intervalles appariés et non appariés. Les
+sélections sans rendement de l'action ne sont pas comptées dans ces deux nombres.
+Une liste vide est admise et indique une absence de couverture. Les données et la
+comparabilité de l'indice ne sont pas vérifiées ; les résultats restent des
+observations de recherche, sans dividendes, frais ni stratégie investissable.

@@ -90,7 +90,8 @@ def backtest(document, prices, *, growth, discount, terminal_growth, years, net_
 def screen_backtest(document, prices, *, growth, discount, terminal_growth, years,
                     net_debt_usd, min_quality, min_margin,
                     max_fcf_age_days=550, max_shares_age_days=550,
-                    forward_days=None, max_forward_delay_days=None):
+                    forward_days=None, max_forward_delay_days=None,
+                    benchmark_prices=None):
     """Evaluate a fixed screen against the next observed price interval.
 
     This is a sequence of hypothetical, independent observations, not a
@@ -107,12 +108,32 @@ def screen_backtest(document, prices, *, growth, discount, terminal_growth, year
                                      or type(max_forward_delay_days) is not int
                                      or max_forward_delay_days < 0):
         raise ValueError("invalid forward horizon")
+    benchmark = None
+    if benchmark_prices is not None:
+        if not isinstance(benchmark_prices, list):
+            raise ValueError("benchmark_prices must be a list")
+        benchmark = {}
+        previous = None
+        for row in benchmark_prices:
+            try:
+                day = date.fromisoformat(row["date"])
+                price = row["price"]
+                if (row["currency"] != "USD" or isinstance(price, bool)
+                        or not isinstance(price, (int, float)) or not isfinite(price)
+                        or price <= 0 or (previous is not None and day <= previous)):
+                    raise ValueError("invalid benchmark observation")
+                benchmark[day.isoformat()] = price
+                previous = day
+            except (KeyError, TypeError, OverflowError) as exc:
+                raise ValueError("invalid benchmark observation") from exc
     result = backtest(document, prices, growth=growth, discount=discount,
                       terminal_growth=terminal_growth, years=years,
                       net_debt_usd=net_debt_usd, max_fcf_age_days=max_fcf_age_days,
                       max_shares_age_days=max_shares_age_days)
     eligible_returns = []
     selected_without_return = 0
+    matched_returns = []
+    unmatched_benchmark = 0
     observations = result["observations"]
     days = [date.fromisoformat(row["date"]).toordinal() for row in observations]
     for index, observation in enumerate(observations):
@@ -139,6 +160,24 @@ def screen_backtest(document, prices, *, growth, discount, terminal_growth, year
             interval_return = observation["forward_return"]
         else:
             interval_return = observation["next_price_return"]
+        if benchmark is not None:
+            endpoint_date = (observation["forward_date"] if forward_days is not None else
+                             observations[index + 1]["date"] if index + 1 < len(observations) else None)
+            benchmark_return = None
+            excess_return = None
+            if (endpoint_date is not None and observation["date"] in benchmark
+                    and endpoint_date in benchmark):
+                benchmark_return = benchmark[endpoint_date] / benchmark[observation["date"]] - 1
+                excess_return = interval_return - benchmark_return
+                if not isfinite(benchmark_return) or not isfinite(excess_return):
+                    raise ValueError("benchmark return out of range")
+            observation["benchmark_return"] = benchmark_return
+            observation["excess_return"] = excess_return
+            if selected and interval_return is not None:
+                if benchmark_return is None:
+                    unmatched_benchmark += 1
+                else:
+                    matched_returns.append((interval_return, benchmark_return, excess_return))
         if selected and interval_return is not None:
             eligible_returns.append(interval_return)
         elif selected:
@@ -155,4 +194,16 @@ def screen_backtest(document, prices, *, growth, discount, terminal_growth, year
                                 max_forward_delay_days=max_forward_delay_days,
                                 mean_forward_return=average,
                                 selected_without_forward_return=selected_without_return)
+    if benchmark is not None:
+        count = len(matched_returns)
+        means = [sum(row[i] / count for row in matched_returns) if count else None
+                 for i in range(3)]
+        if any(value is not None and not isfinite(value) for value in means):
+            raise ValueError("benchmark average out of range")
+        result["screen"]["benchmark"] = {
+            "matched_selected_intervals": count,
+            "selected_intervals_without_benchmark": unmatched_benchmark,
+            "mean_asset_return": means[0], "mean_benchmark_return": means[1],
+            "mean_excess_return": means[2],
+        }
     return result
