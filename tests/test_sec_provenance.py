@@ -6,6 +6,54 @@ from test_research_cli import inputs
 
 
 class FilingProvenanceTests(unittest.TestCase):
+    def test_bad_balance_accession_duplicate_suspends_dcf_until_correction(self):
+        from buffettvalue.research_cli import evaluate
+        for bad in (None, '', '  ', 42, False):
+            with self.subTest(accession=bad):
+                doc, payload = inputs()
+                for tag, value in zip(NET_DEBT_TAGS, (30, 80, 20)):
+                    doc['facts']['us-gaap'][tag] = {'units': {'USD': [dict(
+                        val=value, filed='2026-02-15', end='2025-12-31',
+                        form='10-K', accn='a')]}}
+                rows = doc['facts']['us-gaap'][NET_DEBT_TAGS[0]]['units']['USD']
+                rows.append(dict(rows[0], filed='2026-03-02', accn=bad))
+                rows.append(dict(rows[0], filed='2026-03-02', accn='b'))
+                for tag in NET_DEBT_TAGS[1:]:
+                    entries = doc['facts']['us-gaap'][tag]['units']['USD']
+                    entries.append(dict(entries[0], filed='2026-03-02', accn='b'))
+                for tag in NET_DEBT_TAGS:
+                    entries = doc['facts']['us-gaap'][tag]['units']['USD']
+                    entries.append(dict(entries[0], filed='2026-04-01', accn='c'))
+                payload.update(net_debt_source='SEC', prices=[
+                    dict(date=day, price=10, currency='USD') for day in
+                    ('2026-03-02', '2026-03-03', '2026-04-02')])
+                before, invalid, corrected = evaluate(doc, payload)['observations']
+                self.assertIsNotNone(before['dcf'])
+                self.assertEqual(invalid['net_debt']['status'], 'UNRESOLVED')
+                self.assertIsNone(invalid['dcf'])
+                self.assertIsNone(invalid['screen_selected'])
+                self.assertEqual(corrected['net_debt']['status'], 'AVAILABLE')
+                self.assertIsNotNone(corrected['dcf'])
+
+    def test_malformed_latest_shares_suspend_and_recover(self):
+        from buffettvalue.research_cli import evaluate
+        for malformed in ({'start': '2025-01-01'}, {'accn': ''}, {'accn': 42}):
+            with self.subTest(malformed=malformed):
+                doc, payload = inputs()
+                rows = doc['facts']['dei']['EntityCommonStockSharesOutstanding']['units']['shares']
+                latest = max(rows, key=lambda row: (row['end'], row['filed']))
+                rows.append(dict(latest, filed='2026-03-02', **malformed))
+                rows.append(dict(latest, filed='2026-04-01'))
+                payload['prices'] = [dict(date=day, price=10, currency='USD') for day in
+                                     ('2026-03-02', '2026-03-03', '2026-04-02')]
+                before, invalid, corrected = evaluate(doc, payload)['observations']
+                self.assertIsNotNone(before['dcf'])
+                self.assertEqual(invalid['freshness']['shares_status'], 'UNRESOLVED')
+                self.assertIsNotNone(invalid['quality']['score'])
+                self.assertIsNone(invalid['dcf'])
+                self.assertIsNone(invalid['screen_selected'])
+                self.assertIsNotNone(corrected['dcf'])
+
     def test_invalid_accession_revision_blocks_fcf_until_corrected(self):
         for bad in ('', 42, False):
             with self.subTest(accession=bad):

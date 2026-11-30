@@ -272,3 +272,11 @@ composantes de dette doivent aussi porter la même date de dépôt. Un numéro
 de dépôt annuel mal formé rend la révision concernée non résolue, sans retour
 automatique à une valeur antérieure. Le décalage d’un jour et la suspension
 du DCF et du filtre continuent de s’appliquer dans la recherche historique.
+
+Pour la dette SEC, chaque fait retenu à la dernière date de dépôt doit porter
+un numéro de dépôt non vide, y compris les doublons de même valeur ; un doublon
+sans provenance rend le bilan non résolu. Le nombre d'actions est un fait
+instantané : une période `start` ou un numéro de dépôt fourni mais mal formé
+rend la dernière observation non résolue. Les fichiers simplifiés sans numéro
+de dépôt restent admis pour les actions. Une correction ultérieure peut rétablir
+le DCF ; le score FCF reste indépendant des actions et de la dette.

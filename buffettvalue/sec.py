@@ -35,7 +35,11 @@ def net_debt(document, as_of):
         values = {_numeric_value(row) for row in latest_rows}
         accessions = {row.get("accn") for row in latest_rows
                       if isinstance(row.get("accn"), str) and row.get("accn")}
-        if len(values) != 1 or None in values or next(iter(values)) < 0 or not accessions:
+        # Every latest observation must have a usable filing identifier. A
+        # duplicate with a missing identifier cannot establish provenance.
+        if (len(values) != 1 or None in values or next(iter(values)) < 0
+                or any(not isinstance(row.get("accn"), str) or not row["accn"].strip()
+                       for row in latest_rows)):
             return {"status": "UNRESOLVED", "period_end": end.isoformat()}
         chosen.append((next(iter(values)), latest, accessions))
     common = set.intersection(*(item[2] for item in chosen))
@@ -114,8 +118,14 @@ def _shares(document, as_of):
     if not rows:
         return None, "MISSING"
     row, filed, end = max(rows, key=lambda r: (r[2], r[1]))
-    values = {_numeric_value(r[0]) for r in rows if (r[2], r[1]) == (end, filed)}
-    if len(values) != 1 or None in values or next(iter(values)) <= 0:
+    latest_rows = [r[0] for r in rows if (r[2], r[1]) == (end, filed)]
+    values = {_numeric_value(row) for row in latest_rows}
+    # Shares outstanding is an instant fact. Preserve malformed latest facts
+    # as unresolved rather than silently reverting to an older share count.
+    if (len(values) != 1 or None in values or next(iter(values)) <= 0
+            or any("start" in row or (row.get("accn") is not None and
+                   (not isinstance(row["accn"], str) or not row["accn"].strip()))
+                   for row in latest_rows)):
         return None, "UNRESOLVED"
     return {"value": next(iter(values)), "filed": filed.isoformat(), "end": end.isoformat()}, "AVAILABLE"
 
