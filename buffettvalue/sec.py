@@ -68,11 +68,13 @@ def summarize(document, as_of):
     operating = _annual(document, CASH_TAGS[0], as_of)
     capex = _annual(document, CAPEX_TAGS[0], as_of)
     years = sorted(set(operating) & set(capex))
-    # Different start/end dates can describe overlapping versions of the same
-    # fiscal year. Without a reliable way to choose, exclude every participant.
+    # Even an unmatched fact can describe a competing version of a fiscal
+    # year. Check the union before pairing; otherwise a partial overlapping
+    # period silently leaves an apparently valid FCF in the result.
+    periods = sorted(set(operating) | set(capex))
     overlapping = set()
-    for index, period in enumerate(years):
-        for other in years[index + 1:]:
+    for index, period in enumerate(periods):
+        for other in periods[index + 1:]:
             if other[0] > period[1]:
                 break
             overlapping.update((period, other))

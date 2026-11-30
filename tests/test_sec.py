@@ -98,3 +98,13 @@ class SecTests(unittest.TestCase):
             d["facts"]["us-gaap"][tag]["units"]["USD"].append(
                 fact(value, "2026-02-16", start="2025-01-02"))
         self.assertEqual(summarize(d, "2026-03-01")["annual_fcf"], [])
+
+    def test_unmatched_overlapping_period_excludes_fcf_until_known(self):
+        for tag in ("NetCashProvidedByUsedInOperatingActivities",
+                    "PaymentsToAcquirePropertyPlantAndEquipment"):
+            with self.subTest(tag=tag):
+                d = document()
+                d["facts"]["us-gaap"][tag]["units"]["USD"].append(
+                    fact(110, "2026-04-01", start="2025-01-02"))
+                self.assertEqual(summarize(d, "2026-03-01")["annual_fcf"][0]["free_cash_flow_usd"], 80)
+                self.assertEqual(summarize(d, "2026-04-01")["annual_fcf"], [])
