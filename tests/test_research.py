@@ -144,6 +144,30 @@ class FreshnessTests(unittest.TestCase):
                 backtest({}, prices, max_fcf_age_days=invalid, **args)
 
 class PartialOverlapScreenTests(unittest.TestCase):
+    def test_conflicting_competing_period_blocks_valuation_after_filing(self):
+        from buffettvalue.research import screen_backtest
+        from test_sec import fact
+        doc = document()
+        for year in range(2021, 2025):
+            for tag, value in (("NetCashProvidedByUsedInOperatingActivities", 100),
+                               ("PaymentsToAcquirePropertyPlantAndEquipment", 20)):
+                doc["facts"]["us-gaap"][tag]["units"]["USD"].append(
+                    fact(value, f"{year + 1}-02-15", end=f"{year}-12-31", start=f"{year}-01-01"))
+        rows = doc["facts"]["us-gaap"]["NetCashProvidedByUsedInOperatingActivities"]["units"]["USD"]
+        rows.extend([fact(110, "2026-04-01", start="2025-01-02"),
+                     fact(120, "2026-04-01", start="2025-01-02")])
+        prices = [{"date": day, "price": 10, "currency": "USD"}
+                  for day in ("2026-03-01", "2026-04-01", "2026-04-02")]
+        result = screen_backtest(doc, prices, growth=.03, discount=.1, terminal_growth=.02,
+                                 years=10, net_debt_usd=0, min_quality=5, min_margin=.2)
+        first, filing_day, after = result["observations"]
+        self.assertTrue(first["screen_selected"])
+        self.assertTrue(filing_day["screen_selected"])
+        self.assertEqual(after["annual_fcf"][-1]["year"], 2024)
+        self.assertIsNone(after["quality"]["score"])
+        self.assertIsNone(after["screen_selected"])
+        self.assertFalse(result["paper_eligible"])
+
     def test_partial_competing_period_blocks_screen_after_filing(self):
         from buffettvalue.research import screen_backtest
         from test_sec import fact

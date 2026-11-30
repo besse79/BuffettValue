@@ -108,3 +108,16 @@ class SecTests(unittest.TestCase):
                     fact(110, "2026-04-01", start="2025-01-02"))
                 self.assertEqual(summarize(d, "2026-03-01")["annual_fcf"][0]["free_cash_flow_usd"], 80)
                 self.assertEqual(summarize(d, "2026-04-01")["annual_fcf"], [])
+
+    def test_conflicting_unmatched_period_still_blocks_overlap(self):
+        for tag in ("NetCashProvidedByUsedInOperatingActivities",
+                    "PaymentsToAcquirePropertyPlantAndEquipment"):
+            with self.subTest(tag=tag):
+                d = document()
+                rows = d["facts"]["us-gaap"][tag]["units"]["USD"]
+                rows.extend([fact(110, "2026-04-01", start="2025-01-02"),
+                             fact(120, "2026-04-01", start="2025-01-02")])
+                self.assertEqual(summarize(d, "2026-03-31")["annual_fcf"][0]["free_cash_flow_usd"], 80)
+                self.assertEqual(summarize(d, "2026-04-01")["annual_fcf"], [])
+                rows.append(fact(130, "2026-05-01", start="2025-01-02"))
+                self.assertEqual(summarize(d, "2026-05-01")["annual_fcf"], [])

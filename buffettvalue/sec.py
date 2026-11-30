@@ -45,7 +45,8 @@ def _annual(document, tag, as_of):
             ambiguous.discard(year)
         elif filed == previous["filed"] and float(row["val"]) != previous["value"]:
             ambiguous.add(year)
-    return {period: value for period, value in result.items() if period not in ambiguous}
+    return ({period: value for period, value in result.items() if period not in ambiguous},
+            set(result))
 
 def _shares(document, as_of):
     rows = _facts(document, "dei", "EntityCommonStockSharesOutstanding", "shares", as_of)
@@ -65,13 +66,15 @@ def summarize(document, as_of):
     as_of = date.fromisoformat(as_of) if isinstance(as_of, str) else as_of
     if type(as_of) is not date:
         raise ValueError("invalid as_of")
-    operating = _annual(document, CASH_TAGS[0], as_of)
-    capex = _annual(document, CAPEX_TAGS[0], as_of)
+    operating, operating_periods = _annual(document, CASH_TAGS[0], as_of)
+    capex, capex_periods = _annual(document, CAPEX_TAGS[0], as_of)
     years = sorted(set(operating) & set(capex))
     # Even an unmatched fact can describe a competing version of a fiscal
     # year. Check the union before pairing; otherwise a partial overlapping
     # period silently leaves an apparently valid FCF in the result.
-    periods = sorted(set(operating) | set(capex))
+    # Conflicting values cannot produce FCF, but their period still competes
+    # with any overlapping fiscal period.
+    periods = sorted(operating_periods | capex_periods)
     overlapping = set()
     for index, period in enumerate(periods):
         for other in periods[index + 1:]:
