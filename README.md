@@ -258,6 +258,16 @@ Les hypothèses fixes restent requises et validées pour compatibilité. Les dat
 hypothèses fournies ne sont pas vérifiées : ce résultat reste réservé à la recherche
 et ne constitue pas une archive certifiée ni une autorisation d'ordre.
 
+Chaque observation expose `dcf_blockers`, les causes simultanées qui empêchent le
+calcul (FCF, actions, dette ou hypothèses absents, périmés ou non résolus).
+Le filtre expose aussi `screen_reasons` : causes d'absence de score ou de DCF,
+seuils non atteints, ou valeur intrinsèque non positive. Une sélection a une liste
+vide. Plusieurs raisons peuvent coexister, y compris lorsqu'une autre entrée rend
+la décision indécidable. `screen.reason_counts` compte les observations portant
+chaque raison ; ces nombres ne sont donc pas exclusifs et ne s'additionnent pas
+nécessairement au nombre d'observations. Ces diagnostics ne certifient pas les
+entrées ni la qualité du filtre.
+
 Le paramètre facultatif `max_assumptions_age_days` limite l'âge des hypothèses
 DCF datées ; il exige `assumptions_history` et un entier positif ou nul. L'âge est
 calculé depuis `available_date` jusqu'à la date du prix, avec un seuil inclus.

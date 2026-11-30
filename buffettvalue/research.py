@@ -135,6 +135,21 @@ def backtest(document, prices, *, growth, discount, terminal_growth, years, net_
                           if assumption_rows is not None and position_assumptions >= 0 else None)
         assumptions_stale = (assumption_age is not None and max_assumptions_age_days is not None
                              and assumption_age > max_assumptions_age_days)
+        blockers = []
+        if fcf_status != "FRESH":
+            blockers.append("FCF_" + fcf_status)
+        if shares_status != "FRESH":
+            blockers.append("SHARES_" + shares_status)
+        if assumptions is None:
+            blockers.append("ASSUMPTIONS_MISSING")
+        elif assumptions_stale:
+            blockers.append("ASSUMPTIONS_STALE")
+        if sec_debt is not None and sec_debt["status"] != "AVAILABLE":
+            blockers.append("NET_DEBT_" + sec_debt["status"])
+        elif debt is None:
+            blockers.append("NET_DEBT_MISSING")
+        elif debt_stale:
+            blockers.append("NET_DEBT_STALE")
         if assumptions is not None and not assumptions_stale and not debt_stale and fcf_status == "FRESH" and shares_status == "FRESH" and debt is not None:
             valuation = dcf(annual[-1]["free_cash_flow_usd"], *assumptions, debt,
                             fundamentals["shares"]["value"], price)
@@ -144,7 +159,7 @@ def backtest(document, prices, *, growth, discount, terminal_growth, years, net_
         observations.append({"date": day.isoformat(), "price_usd": price,
                              "fundamentals_as_of": fundamentals["as_of"],
                              "annual_fcf": annual, "shares": fundamentals["shares"],
-                             "quality": quality, "dcf": valuation,
+                             "quality": quality, "dcf": valuation, "dcf_blockers": blockers,
                              "freshness": {"fcf_status": fcf_status, "fcf_age_days": fcf_age,
                                            "shares_status": shares_status, "shares_age_days": shares_age},
                              "next_price_return": next_return})
@@ -240,6 +255,18 @@ def screen_backtest(document, prices, *, growth, discount, terminal_growth, year
         else:
             selected = score >= min_quality and margin >= min_margin
         observation["screen_selected"] = selected
+        reasons = []
+        if score is None:
+            reasons.append("QUALITY_" + observation["quality"]["reason"])
+        elif score < min_quality:
+            reasons.append("QUALITY_BELOW_THRESHOLD")
+        if valuation is None:
+            reasons.extend(observation["dcf_blockers"])
+        elif margin is None:
+            reasons.append("NONPOSITIVE_INTRINSIC_VALUE")
+        elif margin < min_margin:
+            reasons.append("MARGIN_BELOW_THRESHOLD")
+        observation["screen_reasons"] = reasons
         if forward_days is not None:
             target = days[index] + forward_days
             endpoint = bisect_left(days, target, lo=index + 1)
@@ -311,6 +338,11 @@ def screen_backtest(document, prices, *, growth, discount, terminal_growth, year
         "undecidable": sum(row["screen_selected"] is None for row in observations),
         "selected_without_return": selected_without_return,
     }
+    reason_counts = {}
+    for observation in observations:
+        for reason in observation["screen_reasons"]:
+            reason_counts[reason] = reason_counts.get(reason, 0) + 1
+    result["screen"]["reason_counts"] = reason_counts
     rejected_count = len(rejected_returns)
     rejected_mean = (sum(value / rejected_count for value in rejected_returns)
                      if rejected_count else None)
