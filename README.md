@@ -303,3 +303,21 @@ permettent de retracer les entrées sans certifier leur provenance. Un numéro
 annuel composé uniquement d'espaces est invalide et rend la dernière révision
 non résolue ; une correction ultérieure peut rétablir le score et le DCF après
 le décalage d'un jour.
+
+### Sensibilité DCF facultative
+
+`dcf_scenarios` accepte de 1 à 20 scénarios nommés, aussi bien dans les fonctions
+Python que dans le JSON CLI, par exemple :
+
+```json
+[{"name":"prudent", "growth":0.01, "discount":0.12,
+  "terminal_growth":0.01, "years":10}]
+```
+
+Chaque observation expose pour chaque scénario ses hypothèses et son DCF, calculé
+avec les mêmes FCF, actions, dette et cours que le DCF principal. Les scénarios sont
+suspendus lorsque ce dernier est bloqué, notamment en cas de données périmées ou
+d'hypothèses datées manquantes. Ils ne modifient ni la décision du filtre ni ses
+statistiques. Ces hypothèses fixes sont appliquées rétrospectivement : leur
+existence ou disponibilité historique n'est pas vérifiée. Elles illustrent une
+sensibilité, pas une prévision, et restent réservées à la recherche.

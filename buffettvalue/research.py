@@ -26,7 +26,7 @@ def quality_score(annual_fcf):
 def backtest(document, prices, *, growth, discount, terminal_growth, years, net_debt_usd,
              max_fcf_age_days=550, max_shares_age_days=550,
              net_debt_history=None, max_net_debt_age_days=None, net_debt_source=None,
-             assumptions_history=None, max_assumptions_age_days=None):
+             assumptions_history=None, max_assumptions_age_days=None, dcf_scenarios=None):
     """Value each USD observation using filings available before that date.
 
     Adjacent price returns are descriptive only: no portfolio, trades, or claim
@@ -45,6 +45,26 @@ def backtest(document, prices, *, growth, discount, terminal_growth, years, net_
         raise ValueError("max_assumptions_age_days requires a history and a non-negative integer")
     # Validate assumptions even when no filing is available for valuation.
     dcf(1, growth, discount, terminal_growth, years, net_debt_usd, 1, 1)
+    scenarios = None
+    if dcf_scenarios is not None:
+        if not isinstance(dcf_scenarios, list) or not 1 <= len(dcf_scenarios) <= 20:
+            raise ValueError("dcf_scenarios must contain between 1 and 20 scenarios")
+        scenarios = []
+        names = set()
+        for scenario in dcf_scenarios:
+            if (not isinstance(scenario, dict) or
+                    set(scenario) != {"name", "growth", "discount", "terminal_growth", "years"}):
+                raise ValueError("invalid DCF scenario")
+            name = scenario["name"]
+            if not isinstance(name, str) or not name.strip() or name in names:
+                raise ValueError("scenario names must be nonempty and unique")
+            values = tuple(scenario[key] for key in ("growth", "discount", "terminal_growth", "years"))
+            try:
+                dcf(1, *values, 0, 1, 1)
+            except (TypeError, OverflowError) as exc:
+                raise ValueError("invalid DCF scenario") from exc
+            names.add(name)
+            scenarios.append((name, values))
     assumption_rows = None
     if assumptions_history is not None:
         if not isinstance(assumptions_history, list):
@@ -163,6 +183,13 @@ def backtest(document, prices, *, growth, discount, terminal_growth, years, net_
                              "freshness": {"fcf_status": fcf_status, "fcf_age_days": fcf_age,
                                            "shares_status": shares_status, "shares_age_days": shares_age},
                              "next_price_return": next_return})
+        if scenarios is not None:
+            observations[-1]["dcf_scenarios"] = [
+                {"name": name, "growth": values[0], "discount": values[1],
+                 "terminal_growth": values[2], "years": values[3],
+                 "dcf": (dcf(annual[-1]["free_cash_flow_usd"], *values, debt,
+                             shares["value"], price) if valuation is not None else None)}
+                for name, values in scenarios]
         if assumption_rows is not None:
             observations[-1]["dcf_assumptions"] = ({"status": "STALE" if assumptions_stale else "AVAILABLE", "available_date": assumption_date,
                 "age_days": assumption_age,
@@ -189,7 +216,8 @@ def screen_backtest(document, prices, *, growth, discount, terminal_growth, year
                     max_fcf_age_days=550, max_shares_age_days=550,
                     forward_days=None, max_forward_delay_days=None,
                     benchmark_prices=None, net_debt_history=None, max_net_debt_age_days=None,
-                    net_debt_source=None, assumptions_history=None, max_assumptions_age_days=None):
+                    net_debt_source=None, assumptions_history=None, max_assumptions_age_days=None,
+                    dcf_scenarios=None):
     """Evaluate a fixed screen against the next observed price interval.
 
     This is a sequence of hypothetical, independent observations, not a
@@ -231,7 +259,8 @@ def screen_backtest(document, prices, *, growth, discount, terminal_growth, year
                       net_debt_history=net_debt_history,
                       max_net_debt_age_days=max_net_debt_age_days,
                       net_debt_source=net_debt_source, assumptions_history=assumptions_history,
-                      max_assumptions_age_days=max_assumptions_age_days)
+                      max_assumptions_age_days=max_assumptions_age_days,
+                      dcf_scenarios=dcf_scenarios)
     eligible_returns = []
     rejected_returns = []
     rejected_without_return = 0
