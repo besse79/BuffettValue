@@ -23,6 +23,26 @@ def quality_score(annual_fcf):
             "fcf_grew": values[-1] > values[0]}
 
 
+def _parse_prices(prices):
+    if not isinstance(prices, list) or len(prices) < 2:
+        raise ValueError("at least two price observations required")
+    parsed = []
+    for row in prices:
+        try:
+            day = date.fromisoformat(row["date"])
+            price = row["price"]
+            if row["currency"] != "USD" or isinstance(price, bool) or not isinstance(price, (int, float)) or not isfinite(price) or price <= 0:
+                raise ValueError("invalid USD price")
+            if day == date.min:
+                raise ValueError("price date is too early")
+            if parsed and day <= parsed[-1][0]:
+                raise ValueError("prices must be strictly chronological")
+            parsed.append((day, price))
+        except (KeyError, TypeError, OverflowError) as exc:
+            raise ValueError("invalid price observation") from exc
+    return parsed
+
+
 def backtest(document, prices, *, growth, discount, terminal_growth, years, net_debt_usd,
              max_fcf_age_days=550, max_shares_age_days=550,
              net_debt_history=None, max_net_debt_age_days=None, net_debt_source=None,
@@ -100,20 +120,7 @@ def backtest(document, prices, *, growth, discount, terminal_growth, years, net_
             except (KeyError, TypeError, OverflowError) as exc:
                 raise ValueError("invalid net debt observation") from exc
     debt_dates = [item[0] for item in debt_rows] if debt_rows is not None else None
-    parsed = []
-    for row in prices:
-        try:
-            day = date.fromisoformat(row["date"])
-            price = row["price"]
-            if row["currency"] != "USD" or isinstance(price, bool) or not isinstance(price, (int, float)) or not isfinite(price) or price <= 0:
-                raise ValueError("invalid USD price")
-            if day == date.min:
-                raise ValueError("price date is too early")
-            if parsed and day <= parsed[-1][0]:
-                raise ValueError("prices must be strictly chronological")
-            parsed.append((day, price))
-        except (KeyError, TypeError, OverflowError) as exc:
-            raise ValueError("invalid price observation") from exc
+    parsed = _parse_prices(prices)
     observations = []
     for index, (day, price) in enumerate(parsed):
         fundamentals = summarize(document, day - timedelta(days=1))
@@ -232,7 +239,7 @@ def screen_backtest(document, prices, *, growth, discount, terminal_growth, year
                     forward_days=None, max_forward_delay_days=None,
                     benchmark_prices=None, net_debt_history=None, max_net_debt_age_days=None,
                     net_debt_source=None, assumptions_history=None, max_assumptions_age_days=None,
-                    dcf_scenarios=None):
+                    dcf_scenarios=None, evaluation_start=None, evaluation_end=None):
     """Evaluate a fixed screen against the next observed price interval.
 
     This is a sequence of hypothetical, independent observations, not a
@@ -249,6 +256,21 @@ def screen_backtest(document, prices, *, growth, discount, terminal_growth, year
                                      or type(max_forward_delay_days) is not int
                                      or max_forward_delay_days < 0):
         raise ValueError("invalid forward horizon")
+    # Restrict the input before calculating returns so an endpoint outside the
+    # evaluation period cannot leak into its statistics.
+    if evaluation_start is not None or evaluation_end is not None:
+        try:
+            start = date.fromisoformat(evaluation_start) if evaluation_start is not None else None
+            end = date.fromisoformat(evaluation_end) if evaluation_end is not None else None
+        except (TypeError, ValueError) as exc:
+            raise ValueError("invalid evaluation window") from exc
+        if start is not None and end is not None and start > end:
+            raise ValueError("invalid evaluation window")
+        # Validate the entire input first, including observations outside the
+        # window, so filtering cannot hide malformed or unordered prices.
+        _parse_prices(prices)
+        prices = [row for row in prices if (start is None or date.fromisoformat(row["date"]) >= start)
+                  and (end is None or date.fromisoformat(row["date"]) <= end)]
     benchmark = None
     if benchmark_prices is not None:
         if not isinstance(benchmark_prices, list):
@@ -276,6 +298,9 @@ def screen_backtest(document, prices, *, growth, discount, terminal_growth, year
                       net_debt_source=net_debt_source, assumptions_history=assumptions_history,
                       max_assumptions_age_days=max_assumptions_age_days,
                       dcf_scenarios=dcf_scenarios)
+    if evaluation_start is not None or evaluation_end is not None:
+        result["evaluation_window"] = {"start": start.isoformat() if start else None,
+                                       "end": end.isoformat() if end else None}
     eligible_returns = []
     rejected_returns = []
     rejected_without_return = 0

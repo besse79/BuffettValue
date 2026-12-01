@@ -347,3 +347,16 @@ observations restent calculables. Chaque scénario indique `status` : `AVAILABLE
 calcul dépasse la plage numérique. Un scénario hors plage ne modifie ni le DCF
 principal ni la décision du filtre. Les hypothèses invalides restent des erreurs
 d'entrée et ne sont pas transformées en observations indécidables.
+
+### Fenêtre d'évaluation facultative
+
+`screen_backtest` et le JSON CLI acceptent `evaluation_start` et `evaluation_end`
+(dates ISO inclusives, chacune facultative). Seuls les prix compris dans cette
+fenêtre participent aux observations et aux statistiques. Les rendements, y
+compris ceux à horizon fixe et ceux de l'indice, ne peuvent pas utiliser un prix
+postérieur à la fin de la fenêtre. Il faut au moins deux prix dans la fenêtre ;
+la série complète doit rester valide et strictement chronologique. Les faits SEC
+et hypothèses datées antérieurs restent utilisables selon leurs règles habituelles.
+La fenêtre appliquée est indiquée dans `evaluation_window`. Sans fenêtre, le
+comportement existant est conservé. Choisir une fenêtre ne vérifie pas les données
+ni ne supprime les biais de sélection ; les résultats restent de la recherche.
