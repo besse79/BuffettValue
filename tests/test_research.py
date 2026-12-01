@@ -59,6 +59,41 @@ class ResearchTests(unittest.TestCase):
 
 
 class ScreenBacktestTests(unittest.TestCase):
+    def test_malformed_annual_revision_blocks_until_correction_is_available(self):
+        from buffettvalue.research import screen_backtest
+        from test_sec import fact
+        for tag in ("NetCashProvidedByUsedInOperatingActivities",
+                    "PaymentsToAcquirePropertyPlantAndEquipment"):
+            for start in (None, "not-a-date"):
+                with self.subTest(tag=tag, start=start):
+                    doc = document()
+                    for year in range(2021, 2025):
+                        for item, value in (("NetCashProvidedByUsedInOperatingActivities", 100),
+                                            ("PaymentsToAcquirePropertyPlantAndEquipment", 20)):
+                            doc["facts"]["us-gaap"][item]["units"]["USD"].append(
+                                fact(value, f"{year + 1}-02-15", end=f"{year}-12-31", start=f"{year}-01-01"))
+                    rows = doc["facts"]["us-gaap"][tag]["units"]["USD"]
+                    bad = fact(100, "2026-04-01")
+                    if start is None:
+                        del bad["start"]
+                    else:
+                        bad["start"] = start
+                    rows.append(bad)
+                    prices = [{"date": day, "price": 10, "currency": "USD"} for day in
+                              ("2026-04-01", "2026-04-02", "2026-08-15", "2026-08-16")]
+                    result = screen_backtest(doc, prices, growth=.03, discount=.10,
+                        terminal_growth=.02, years=10, net_debt_usd=0,
+                        min_quality=5, min_margin=.2)
+                    before, blocked, same_day, corrected = result["observations"]
+                    self.assertTrue(before["screen_selected"])
+                    for row in (blocked, same_day):
+                        self.assertEqual(row["freshness"]["fcf_status"], "UNRESOLVED")
+                        self.assertIsNone(row["quality"]["score"])
+                        self.assertIsNone(row["dcf"])
+                        self.assertIsNone(row["screen_selected"])
+                    self.assertTrue(corrected["screen_selected"])
+                    self.assertFalse(result["paper_eligible"])
+
     def test_screen_uses_only_information_available_before_each_date(self):
         from buffettvalue.research import screen_backtest
         from test_sec import fact

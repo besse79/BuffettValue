@@ -175,6 +175,14 @@ antérieure n'est pas utilisée à sa place ; une correction ultérieure peut r�
 le calcul après le décalage habituel d'un jour. Ces contrôles ne certifient pas les
 données fournies localement.
 
+Une date de début absente ou invalide sur un flux annuel 10-K/10-K/A est
+également considérée comme non résolue pour sa date de fin. Elle bloque le FCF
+correspondant si elle est au moins aussi récente que la dernière version annuelle
+valide ; une correction annuelle déposée plus tard peut rétablir le calcul. Une
+date de fin plus récente non résolue suspend ainsi le score et le DCF, après le
+décalage habituel d'un jour. Les faits de durée valide mais non annuelle restent
+exclus de l'historique annuel.
+
 ### Dette nette datée facultative
 
 Pour éviter d'appliquer une seule dette à toutes les dates, `backtest` et

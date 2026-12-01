@@ -81,15 +81,17 @@ def _numeric_value(row):
 def _annual(document, tag, as_of):
     result = {}
     ambiguous = set()
+    malformed_starts = {}
     for row, filed, end in _facts(document, "us-gaap", tag, "USD", as_of):
+        if row.get("form") not in ("10-K", "10-K/A"):
+            continue
         try:
             start = date.fromisoformat(row["start"])
         except (KeyError, ValueError, TypeError):
+            malformed_starts[end] = max(filed, malformed_starts.get(end, filed))
             continue
         days = (end - start).days
         if not 330 <= days <= 380:
-            continue
-        if row.get("form") not in ("10-K", "10-K/A"):
             continue
         accession = row.get("accn")
         invalid_accession = accession is not None and (not isinstance(accession, str) or not accession.strip())
@@ -107,10 +109,14 @@ def _annual(document, tag, as_of):
                 ambiguous.add(year)
             else:
                 previous["accessions"].add(accession)
+    unresolved_ends = {end for end, filed in malformed_starts.items()
+                       if filed >= max((value["filed"] for period, value in result.items()
+                                       if period[1] == end), default=date.min)}
     return ({period: value for period, value in result.items()
              if period not in ambiguous and value["value"] is not None
+             and period[1] not in unresolved_ends
              and not (tag in CAPEX_TAGS and value["value"] < 0)},
-            set(result))
+            set(result), unresolved_ends)
 
 def _shares(document, as_of):
     rows = _facts(document, "dei", "EntityCommonStockSharesOutstanding", "shares", as_of)
@@ -137,8 +143,8 @@ def summarize(document, as_of):
     as_of = date.fromisoformat(as_of) if isinstance(as_of, str) else as_of
     if type(as_of) is not date:
         raise ValueError("invalid as_of")
-    operating, operating_periods = _annual(document, CASH_TAGS[0], as_of)
-    capex, capex_periods = _annual(document, CAPEX_TAGS[0], as_of)
+    operating, operating_periods, operating_unknown = _annual(document, CASH_TAGS[0], as_of)
+    capex, capex_periods, capex_unknown = _annual(document, CAPEX_TAGS[0], as_of)
     years = sorted(set(operating) & set(capex))
     # Even an unmatched fact can describe a competing version of a fiscal
     # year. Check the union before pairing; otherwise a partial overlapping
@@ -178,7 +184,8 @@ def summarize(document, as_of):
     # An unresolved newer period must not silently turn an older FCF into the
     # latest one. Keep the usable history for inspection, and expose whether
     # its most recent period is actually resolved.
-    latest_period_end = max((period[1] for period in periods), default=None)
+    latest_period_end = max([period[1] for period in periods] +
+                            list(operating_unknown | capex_unknown), default=None)
     latest_fcf_status = ("MISSING" if latest_period_end is None else
                          "AVAILABLE" if annual and date.fromisoformat(annual[-1]["period_end"]) == latest_period_end
                          else "UNRESOLVED")

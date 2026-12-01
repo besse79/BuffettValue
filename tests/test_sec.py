@@ -18,6 +18,16 @@ def document():
     }}
 
 class SecTests(unittest.TestCase):
+    def test_malformed_newer_annual_start_does_not_fall_back(self):
+        d = document()
+        rows = d["facts"]["us-gaap"]["NetCashProvidedByUsedInOperatingActivities"]["units"]["USD"]
+        rows.append(fact(150, "2027-02-15", end="2026-12-31", start="invalid"))
+        before = summarize(d, "2027-02-14")
+        self.assertEqual(before["latest_fcf_status"], "AVAILABLE")
+        after = summarize(d, "2027-02-15")
+        self.assertEqual(after["latest_fcf_status"], "UNRESOLVED")
+        self.assertEqual(after["annual_fcf"][-1]["period_end"], "2025-12-31")
+
     def test_no_lookahead(self):
         r = summarize(document(), "2026-03-01")
         self.assertEqual(r["annual_fcf"][0]["free_cash_flow_usd"], 80)
