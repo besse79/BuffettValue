@@ -46,7 +46,8 @@ def _parse_prices(prices):
 def backtest(document, prices, *, growth, discount, terminal_growth, years, net_debt_usd,
              max_fcf_age_days=550, max_shares_age_days=550,
              net_debt_history=None, max_net_debt_age_days=None, net_debt_source=None,
-             assumptions_history=None, max_assumptions_age_days=None, dcf_scenarios=None):
+             assumptions_history=None, max_assumptions_age_days=None, dcf_scenarios=None,
+             sec_filing_lag_days=1):
     """Value each USD observation using filings available before that date.
 
     Adjacent price returns are descriptive only: no portfolio, trades, or claim
@@ -54,6 +55,8 @@ def backtest(document, prices, *, growth, discount, terminal_growth, years, net_
     """
     if not isinstance(prices, list) or len(prices) < 2:
         raise ValueError("at least two price observations required")
+    if type(sec_filing_lag_days) is not int or sec_filing_lag_days < 1:
+        raise ValueError("sec_filing_lag_days must be a positive integer")
     for age in (max_fcf_age_days, max_shares_age_days):
         if type(age) is not int or age < 0:
             raise ValueError("freshness limits must be non-negative integers")
@@ -123,7 +126,10 @@ def backtest(document, prices, *, growth, discount, terminal_growth, years, net_
     parsed = _parse_prices(prices)
     observations = []
     for index, (day, price) in enumerate(parsed):
-        fundamentals = summarize(document, day - timedelta(days=1))
+        if sec_filing_lag_days >= day.toordinal():
+            raise ValueError("SEC filing lag precedes the supported date range")
+        cutoff = day - timedelta(days=sec_filing_lag_days)
+        fundamentals = summarize(document, cutoff)
         annual = fundamentals["annual_fcf"]
         shares = fundamentals["shares"]
         fcf_age = (day - date.fromisoformat(annual[-1]["period_end"])).days if annual else None
@@ -141,7 +147,7 @@ def backtest(document, prices, *, growth, discount, terminal_growth, years, net_
         debt_date = None
         sec_debt = None
         if net_debt_source == "SEC":
-            sec_debt = sec_net_debt(document, day - timedelta(days=1))
+            sec_debt = sec_net_debt(document, cutoff)
             debt = sec_debt.get("value_usd")
         if debt_rows is not None:
             position = bisect_left(debt_dates, day) - 1
@@ -228,7 +234,7 @@ def backtest(document, prices, *, growth, discount, terminal_growth, years, net_
                 observations[-1]["net_debt"]["status"] = "STALE"
     return {"source": "LOCAL_UNVERIFIED_INPUTS", "currency": "USD",
             "research_only": True, "point_in_time_verified": False,
-            "paper_eligible": False,
+            "paper_eligible": False, "sec_filing_lag_days": sec_filing_lag_days,
             "freshness_limits_days": {"fcf": max_fcf_age_days, "shares": max_shares_age_days},
             "observations": observations}
 
@@ -239,7 +245,8 @@ def screen_backtest(document, prices, *, growth, discount, terminal_growth, year
                     forward_days=None, max_forward_delay_days=None,
                     benchmark_prices=None, net_debt_history=None, max_net_debt_age_days=None,
                     net_debt_source=None, assumptions_history=None, max_assumptions_age_days=None,
-                    dcf_scenarios=None, evaluation_start=None, evaluation_end=None):
+                    dcf_scenarios=None, evaluation_start=None, evaluation_end=None,
+                    sec_filing_lag_days=1):
     """Evaluate a fixed screen against the next observed price interval.
 
     This is a sequence of hypothetical, independent observations, not a
@@ -297,7 +304,7 @@ def screen_backtest(document, prices, *, growth, discount, terminal_growth, year
                       max_net_debt_age_days=max_net_debt_age_days,
                       net_debt_source=net_debt_source, assumptions_history=assumptions_history,
                       max_assumptions_age_days=max_assumptions_age_days,
-                      dcf_scenarios=dcf_scenarios)
+                      dcf_scenarios=dcf_scenarios, sec_filing_lag_days=sec_filing_lag_days)
     if evaluation_start is not None or evaluation_end is not None:
         result["evaluation_window"] = {"start": start.isoformat() if start else None,
                                        "end": end.isoformat() if end else None}

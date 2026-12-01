@@ -360,3 +360,16 @@ et hypothèses datées antérieurs restent utilisables selon leurs règles habit
 La fenêtre appliquée est indiquée dans `evaluation_window`. Sans fenêtre, le
 comportement existant est conservé. Choisir une fenêtre ne vérifie pas les données
 ni ne supprime les biais de sélection ; les résultats restent de la recherche.
+
+### Délai de publication SEC configurable
+
+`sec_filing_lag_days` permet de choisir un délai conservateur en jours calendaires
+pour `backtest`, `screen_backtest` et le JSON CLI. Il doit être un entier d'au
+moins 1 et vaut 1 par défaut. À une date de prix donnée, les faits SEC déposés
+jusqu'à la date du prix moins ce délai, incluse, sont utilisés pour les flux,
+les actions et, si sélectionnée, la dette SEC. Par exemple, avec un délai de 3
+jours, un dépôt du 15 février devient utilisable le 18 février. Les historiques
+fournis séparément de dette et d'hypothèses conservent leur propre règle : leur
+jour de disponibilité est exclu. Le délai ne vérifie pas l'heure de publication,
+les révisions historiques ou la disponibilité des autres entrées ; les résultats
+restent réservés à la recherche et ne permettent aucun ordre.
