@@ -171,8 +171,13 @@ def backtest(document, prices, *, growth, discount, terminal_growth, years, net_
         elif debt_stale:
             blockers.append("NET_DEBT_STALE")
         if assumptions is not None and not assumptions_stale and not debt_stale and fcf_status == "FRESH" and shares_status == "FRESH" and debt is not None:
-            valuation = dcf(annual[-1]["free_cash_flow_usd"], *assumptions, debt,
-                            fundamentals["shares"]["value"], price)
+            try:
+                valuation = dcf(annual[-1]["free_cash_flow_usd"], *assumptions, debt,
+                                fundamentals["shares"]["value"], price)
+            except ValueError as exc:
+                if str(exc) != "DCF calculation out of range":
+                    raise
+                blockers.append("DCF_OUT_OF_RANGE")
         next_return = parsed[index + 1][1] / price - 1 if index + 1 < len(parsed) else None
         if next_return is not None and not isfinite(next_return):
             raise ValueError("non-finite price return")
@@ -184,12 +189,22 @@ def backtest(document, prices, *, growth, discount, terminal_growth, years, net_
                                            "shares_status": shares_status, "shares_age_days": shares_age},
                              "next_price_return": next_return})
         if scenarios is not None:
-            observations[-1]["dcf_scenarios"] = [
-                {"name": name, "growth": values[0], "discount": values[1],
-                 "terminal_growth": values[2], "years": values[3],
-                 "dcf": (dcf(annual[-1]["free_cash_flow_usd"], *values, debt,
-                             shares["value"], price) if valuation is not None else None)}
-                for name, values in scenarios]
+            scenario_results = []
+            for name, values in scenarios:
+                scenario_dcf = None
+                status = "BLOCKED" if valuation is None else "AVAILABLE"
+                if valuation is not None:
+                    try:
+                        scenario_dcf = dcf(annual[-1]["free_cash_flow_usd"], *values,
+                                           debt, shares["value"], price)
+                    except ValueError as exc:
+                        if str(exc) != "DCF calculation out of range":
+                            raise
+                        status = "OUT_OF_RANGE"
+                scenario_results.append({"name": name, "growth": values[0],
+                    "discount": values[1], "terminal_growth": values[2],
+                    "years": values[3], "dcf": scenario_dcf, "status": status})
+            observations[-1]["dcf_scenarios"] = scenario_results
         if assumption_rows is not None:
             observations[-1]["dcf_assumptions"] = ({"status": "STALE" if assumptions_stale else "AVAILABLE", "available_date": assumption_date,
                 "age_days": assumption_age,

@@ -338,3 +338,12 @@ valeurs actualisées, puis `equity_value` déduit la dette nette (une valeur né
 représente une trésorerie nette). Ces montants utilisent la même devise que les
 entrées ; ils ne certifient ni les hypothèses ni les données. Cette décomposition
 est aussi disponible dans les DCF et scénarios du backtest de recherche.
+
+Si un DCF dépasse la plage numérique, l'observation conserve ses données et son
+score qualité mais son DCF et la décision du filtre sont absents ;
+`dcf_blockers` et `screen_reasons` indiquent `DCF_OUT_OF_RANGE`. Les autres
+observations restent calculables. Chaque scénario indique `status` : `AVAILABLE`,
+`BLOCKED` si le DCF principal est suspendu, ou `OUT_OF_RANGE` si son propre
+calcul dépasse la plage numérique. Un scénario hors plage ne modifie ni le DCF
+principal ni la décision du filtre. Les hypothèses invalides restent des erreurs
+d'entrée et ne sont pas transformées en observations indécidables.
