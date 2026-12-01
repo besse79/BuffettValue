@@ -373,3 +373,12 @@ fournis séparément de dette et d'hypothèses conservent leur propre règle : l
 jour de disponibilité est exclu. Le délai ne vérifie pas l'heure de publication,
 les révisions historiques ou la disponibilité des autres entrées ; les résultats
 restent réservés à la recherche et ne permettent aucun ordre.
+
+Une date de dépôt absente ou invalide sur un fait utilisé ne permet pas de le
+situer dans le temps : l'analyse échoue avec une erreur plutôt que d'utiliser
+silencieusement une valeur plus ancienne. Une date de fin absente ou invalide
+fait également échouer l'analyse dès que son dépôt est inclus dans la date de
+référence ; avant cette date, le fait futur est ignoré. Ces contrôles s'appliquent
+aux flux annuels, aux actions et, lorsqu'elle est demandée, à la dette SEC. Un
+fichier invalide doit être corrigé ou remplacé ; même corrigées, les données ne
+sont pas certifiées et restent réservées à la recherche.

@@ -18,8 +18,8 @@ def net_debt(document, as_of):
     rows = {}
     for tag in NET_DEBT_TAGS:
         rows[tag] = [(row, filed, end) for row, filed, end in
-                     _facts(document, "us-gaap", tag, "USD", as_of)
-                     if row.get("form") in ("10-K", "10-K/A", "10-Q", "10-Q/A")]
+                     _facts(document, "us-gaap", tag, "USD", as_of,
+                            forms=("10-K", "10-K/A", "10-Q", "10-Q/A"))]
     ends = [end for items in rows.values() for _, _, end in items]
     if not ends:
         return {"status": "MISSING"}
@@ -52,18 +52,34 @@ def net_debt(document, as_of):
             "filed": max(item[1] for item in chosen).isoformat(),
             "accession": sorted(common)[0]}
 
-def _facts(document, taxonomy, tag, unit, as_of):
-    entries = document.get("facts", {}).get(taxonomy, {}).get(tag, {}).get("units", {}).get(unit, [])
+def _facts(document, taxonomy, tag, unit, as_of, forms=None):
+    try:
+        entries = document.get("facts", {}).get(taxonomy, {}).get(tag, {}).get("units", {}).get(unit, [])
+    except AttributeError as exc:
+        raise ValueError("invalid SEC facts structure") from exc
+    if not isinstance(entries, list):
+        raise ValueError("invalid SEC facts structure")
     valid = []
     for row in entries:
+        if not isinstance(row, dict):
+            raise ValueError("invalid SEC fact")
+        if forms is not None and row.get("form") not in forms:
+            continue
         try:
             filed = date.fromisoformat(row["filed"])
-            end = date.fromisoformat(row["end"])
-            if filed > as_of or end > filed:
-                continue
-            valid.append((row, filed, end))
         except (KeyError, TypeError, ValueError, OverflowError):
+            raise ValueError("invalid SEC filing date") from None
+        # A known future filing cannot affect this cutoff, even if its period
+        # date is malformed. An unknown filing date cannot be placed in time.
+        if filed > as_of:
             continue
+        try:
+            end = date.fromisoformat(row["end"])
+        except (KeyError, TypeError, ValueError, OverflowError):
+            raise ValueError("invalid SEC period end date") from None
+        if end > filed:
+            continue
+        valid.append((row, filed, end))
     return valid
 
 def _numeric_value(row):
@@ -82,9 +98,8 @@ def _annual(document, tag, as_of):
     result = {}
     ambiguous = set()
     malformed_starts = {}
-    for row, filed, end in _facts(document, "us-gaap", tag, "USD", as_of):
-        if row.get("form") not in ("10-K", "10-K/A"):
-            continue
+    for row, filed, end in _facts(document, "us-gaap", tag, "USD", as_of,
+                                  forms=("10-K", "10-K/A")):
         try:
             start = date.fromisoformat(row["start"])
         except (KeyError, ValueError, TypeError):
