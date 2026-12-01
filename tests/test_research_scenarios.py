@@ -24,7 +24,11 @@ class ScenarioTests(unittest.TestCase):
             if row['dcf'] is None:
                 self.assertTrue(all(s['dcf'] is None for s in row['dcf_scenarios']))
             else:
+                self.assertEqual(len(row['dcf']['projections']), self.payload['years'])
+                self.assertAlmostEqual(row['dcf']['equity_value'] / row['shares']['value'],
+                                       row['dcf']['intrinsic_per_share'])
                 for scenario in row['dcf_scenarios']:
+                    self.assertEqual(len(scenario['dcf']['projections']), scenario['years'])
                     expected = dcf(row['annual_fcf'][-1]['free_cash_flow_usd'],
                                    scenario['growth'], scenario['discount'],
                                    scenario['terminal_growth'], scenario['years'], 0,

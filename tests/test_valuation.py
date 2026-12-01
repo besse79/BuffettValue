@@ -24,3 +24,25 @@ class DCFTest(unittest.TestCase):
                (1, .03, .1, .02, 10, 0, 1e-308, 1e308)):
    with self.subTest(args=args), self.assertRaises(ValueError):
     dcf(*args)
+
+class DCFAuditTest(unittest.TestCase):
+ def test_forecast_and_terminal_bridge(self):
+  result = dcf(100, 0.1, 0.2, 0.02, 2, 20, 10, 5)
+  forecast = result['projections']
+  self.assertEqual([row['year'] for row in forecast], [1, 2])
+  self.assertAlmostEqual(forecast[0]['free_cash_flow'], 110)
+  self.assertAlmostEqual(forecast[1]['free_cash_flow'], 121)
+  self.assertAlmostEqual(forecast[0]['present_value'], 110 / 1.2)
+  self.assertAlmostEqual(forecast[1]['present_value'], 121 / 1.2**2)
+  self.assertAlmostEqual(result['forecast_present_value'], sum(row['present_value'] for row in forecast))
+  self.assertAlmostEqual(result['terminal_value'], 121 * 1.02 / (0.2 - 0.02))
+  self.assertAlmostEqual(result['terminal_present_value'], result['terminal_value'] / 1.2**2)
+  self.assertAlmostEqual(result['enterprise_value'], result['forecast_present_value'] + result['terminal_present_value'])
+  self.assertAlmostEqual(result['equity_value'], result['enterprise_value'] - 20)
+  self.assertAlmostEqual(result['intrinsic_per_share'], result['equity_value'] / 10)
+
+ def test_negative_fcf_and_net_cash_are_visible(self):
+  result = dcf(-100, 0, 0.1, 0.02, 1, -50, 10, 5)
+  self.assertLess(result['projections'][0]['present_value'], 0)
+  self.assertAlmostEqual(result['equity_value'], result['enterprise_value'] + 50)
+  self.assertIsNone(result['margin_of_safety'])

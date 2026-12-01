@@ -329,3 +329,12 @@ d'hypothèses datées manquantes. Ils ne modifient ni la décision du filtre ni 
 statistiques. Ces hypothèses fixes sont appliquées rétrospectivement : leur
 existence ou disponibilité historique n'est pas vérifiée. Elles illustrent une
 sensibilité, pas une prévision, et restent réservées à la recherche.
+
+Le résultat DCF inclut une décomposition vérifiable : `projections` présente le
+FCF projeté et sa valeur actualisée pour chaque année ; `forecast_present_value`
+est leur somme. `terminal_value` et `terminal_present_value` montrent la valeur
+terminale avant et après actualisation. `enterprise_value` additionne les deux
+valeurs actualisées, puis `equity_value` déduit la dette nette (une valeur négative
+représente une trésorerie nette). Ces montants utilisent la même devise que les
+entrées ; ils ne certifient ni les hypothèses ni les données. Cette décomposition
+est aussi disponible dans les DCF et scénarios du backtest de recherche.
