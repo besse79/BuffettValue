@@ -26,6 +26,8 @@ class RejectedCohortTests(unittest.TestCase):
         rejected = result["screen"]["rejected"]
         self.assertEqual(rejected["intervals"], 3)
         self.assertEqual(rejected["without_return"], 1)
+        self.assertEqual(rejected["return_distribution"]["positive"], 3)
+        self.assertAlmostEqual(rejected["return_distribution"]["median"], 12000/11000 - 1)
         self.assertAlmostEqual(rejected["mean_return"], (0.1 + 12000/11000 - 1 + 13000/12000 - 1) / 3)
         self.assertEqual(rejected["benchmark"]["matched_intervals"], 1)
         self.assertEqual(rejected["benchmark"]["intervals_without_benchmark"], 2)

@@ -23,6 +23,23 @@ def quality_score(annual_fcf):
             "fcf_grew": values[-1] > values[0]}
 
 
+def _return_distribution(returns):
+    """Describe observed interval returns without implying a portfolio."""
+    ordered = sorted(returns)
+    count = len(ordered)
+    if not count:
+        return {"intervals": 0, "minimum": None, "median": None, "maximum": None,
+                "negative": 0, "zero": 0, "positive": 0}
+    middle = count // 2
+    # Halve before adding to avoid overflow for large finite values.
+    median = (ordered[middle] if count % 2 else
+              ordered[middle - 1] / 2 + ordered[middle] / 2)
+    return {"intervals": count, "minimum": ordered[0], "median": median,
+            "maximum": ordered[-1], "negative": sum(value < 0 for value in ordered),
+            "zero": sum(value == 0 for value in ordered),
+            "positive": sum(value > 0 for value in ordered)}
+
+
 def _parse_prices(prices):
     if not isinstance(prices, list) or len(prices) < 2:
         raise ValueError("at least two price observations required")
@@ -441,7 +458,8 @@ def screen_backtest(document, prices, *, growth, discount, terminal_growth, year
         raise ValueError("average return out of range")
     result["screen"] = {"min_quality": min_quality, "min_margin": min_margin,
                         "selected_intervals": len(eligible_returns),
-                        "mean_next_price_return": average if forward_days is None else None}
+                        "mean_next_price_return": average if forward_days is None else None,
+                        "return_distribution": _return_distribution(eligible_returns)}
     result["screen"]["coverage"] = {
         "observations": len(observations),
         "selected": sum(row["screen_selected"] is True for row in observations),
@@ -463,6 +481,7 @@ def screen_backtest(document, prices, *, growth, discount, terminal_growth, year
         "intervals": rejected_count,
         "without_return": rejected_without_return,
         "mean_return": rejected_mean,
+        "return_distribution": _return_distribution(rejected_returns),
     }
     if benchmark is not None:
         count = len(rejected_matched)
@@ -485,6 +504,7 @@ def screen_backtest(document, prices, *, growth, discount, terminal_growth, year
         "selected_intervals": count_non_overlapping,
         "skipped_overlapping_intervals": non_overlapping_skipped,
         "mean_return": non_overlapping_mean,
+        "return_distribution": _return_distribution(non_overlapping_returns),
     }
     if benchmark is not None:
         matched_count = len(non_overlapping_matched)
@@ -546,6 +566,7 @@ def screen_backtest(document, prices, *, growth, discount, terminal_growth, year
                               "undecidable": sum(x is None for x in decisions),
                               "selected_intervals": len(returns),
                               "selected_without_return": without_return,
-                              "mean_return": mean})
+                              "mean_return": mean,
+                              "return_distribution": _return_distribution(returns)})
         result["scenario_screens"] = summaries
     return result

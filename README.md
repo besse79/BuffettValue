@@ -425,3 +425,13 @@ utilisables, le DCF et la décision sont suspendus avec le diagnostic
 s'appliquent aussi. La valeur par défaut `latest` conserve le comportement
 existant. Cette moyenne historique ne garantit pas la normalisation économique
 des flux et les résultats restent non certifiés et réservés à la recherche.
+
+Les sections `screen`, `screen.rejected`, `screen.non_overlapping` et chaque
+élément de `scenario_screens` exposent aussi `return_distribution` : nombre
+d'intervalles, minimum, médiane, maximum et nombres de rendements négatifs,
+nuls et positifs. La médiane est la moyenne des deux valeurs centrales lorsque
+le nombre d'intervalles est pair. Les observations sans rendement sont exclues ;
+pour un échantillon vide, les trois valeurs sont `null` et les nombres sont nuls.
+Ces statistiques utilisent les mêmes intervalles et le même horizon que chaque
+section. Elles décrivent les prix fournis, sans corriger les chevauchements,
+dividendes, frais ou biais de sélection.
