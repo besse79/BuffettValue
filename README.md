@@ -495,3 +495,11 @@ jusqu'à une déclaration ultérieure cohérente. Chaque FCF annuel expose aussi
 `provenance_complete` : `false` signale qu'au moins un fait retenu n'a pas de
 numéro d'accès, même si un autre fait identique en possède un. Ces contrôles ne
 certifient pas les données ni leur disponibilité historique.
+
+Le score qualité calculable expose `evidence` : les cinq exercices utilisés,
+leurs FCF, dates de dépôt, numéro d'accès et indicateur de provenance disponibles,
+ainsi que `positive_fcf_point` pour chaque exercice. `growth_point` indique le
+point attribué lorsque le dernier FCF dépasse le premier. La somme de ces points
+reconstitue le score ; aucune preuve de score n'est émise lorsque celui-ci est
+indisponible. Les dates suivent le délai SEC appliqué à chaque observation ; elles
+ne certifient pas les faits ni leur disponibilité historique.

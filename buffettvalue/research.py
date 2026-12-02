@@ -27,9 +27,19 @@ def quality_score(annual_fcf):
     values = [row["free_cash_flow_usd"] for row in rows]
     positive = sum(value > 0 for value in values)
     # Five points for positive years and one for growth from first to last.
+    evidence = []
+    for row, value in zip(rows, values):
+        item = {key: row[key] for key in (
+            "period_start", "period_end", "free_cash_flow_usd",
+            "operating_filed", "capex_filed", "accession", "provenance_complete"
+        ) if key in row}
+        item["positive_fcf_point"] = int(value > 0)
+        evidence.append(item)
     return {"score": positive + int(values[-1] > values[0]),
             "max_score": 6, "positive_fcf_years": positive,
-            "fcf_grew": values[-1] > values[0]}
+            "fcf_grew": values[-1] > values[0],
+            "growth_point": int(values[-1] > values[0]),
+            "evidence": evidence}
 
 
 def _return_distribution(returns):
