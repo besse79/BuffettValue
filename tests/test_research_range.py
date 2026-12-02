@@ -28,7 +28,9 @@ class ResearchRangeTests(unittest.TestCase):
         self.assertIn('DCF_OUT_OF_RANGE', affected['screen_reasons'])
         self.assertIsNone(affected['screen_selected'])
         self.assertIsNotNone(affected['quality']['score'])
-        self.assertEqual(affected['dcf_scenarios'][0]['status'], 'BLOCKED')
+        self.assertEqual(affected['dcf_scenarios'][0]['status'], 'AVAILABLE')
+        self.assertIsNotNone(affected['dcf_scenarios'][0]['dcf'])
+        self.assertIsNotNone(affected['dcf_scenarios'][0]['screen_selected'])
         self.assertEqual(result['screen']['reason_counts']['DCF_OUT_OF_RANGE'], 1)
         self.assertFalse(result['paper_eligible'])
 

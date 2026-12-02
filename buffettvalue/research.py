@@ -205,8 +205,11 @@ def backtest(document, prices, *, growth, discount, terminal_growth, years, net_
             scenario_results = []
             for name, values in scenarios:
                 scenario_dcf = None
-                status = "BLOCKED" if valuation is None else "AVAILABLE"
-                if valuation is not None:
+                # A numerical failure in the base case does not make the
+                # underlying inputs unavailable to a different scenario.
+                inputs_available = not any(b != "DCF_OUT_OF_RANGE" for b in blockers)
+                status = "AVAILABLE" if inputs_available else "BLOCKED"
+                if inputs_available:
                     try:
                         scenario_dcf = dcf(annual[-1]["free_cash_flow_usd"], *values,
                                            debt, shares["value"], price)
@@ -480,4 +483,37 @@ def screen_backtest(document, prices, *, growth, discount, terminal_growth, year
             "mean_asset_return": means[0], "mean_benchmark_return": means[1],
             "mean_excess_return": means[2],
         }
+    if dcf_scenarios is not None:
+        summaries = []
+        for scenario_index, spec in enumerate(dcf_scenarios):
+            decisions = []
+            returns = []
+            without_return = 0
+            for observation in observations:
+                scenario = observation["dcf_scenarios"][scenario_index]
+                score = observation["quality"]["score"]
+                value = scenario["dcf"]
+                margin = value["margin_of_safety"] if value else None
+                selected = (None if score is None or margin is None else
+                            score >= min_quality and margin >= min_margin)
+                scenario["screen_selected"] = selected
+                decisions.append(selected)
+                interval = (observation["forward_return"] if forward_days is not None
+                            else observation["next_price_return"])
+                if selected is True:
+                    if interval is None:
+                        without_return += 1
+                    else:
+                        returns.append(interval)
+            mean = sum(value / len(returns) for value in returns) if returns else None
+            if mean is not None and not isfinite(mean):
+                raise ValueError("scenario average return out of range")
+            summaries.append({"name": spec["name"],
+                              "selected": decisions.count(True),
+                              "rejected": decisions.count(False),
+                              "undecidable": sum(x is None for x in decisions),
+                              "selected_intervals": len(returns),
+                              "selected_without_return": without_return,
+                              "mean_return": mean})
+        result["scenario_screens"] = summaries
     return result

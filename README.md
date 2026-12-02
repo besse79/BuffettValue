@@ -324,11 +324,18 @@ Python que dans le JSON CLI, par exemple :
 
 Chaque observation expose pour chaque scénario ses hypothèses et son DCF, calculé
 avec les mêmes FCF, actions, dette et cours que le DCF principal. Les scénarios sont
-suspendus lorsque ce dernier est bloqué, notamment en cas de données périmées ou
+suspendus lorsque les entrées communes sont bloquées, notamment en cas de données périmées ou
 d'hypothèses datées manquantes. Ils ne modifient ni la décision du filtre ni ses
 statistiques. Ces hypothèses fixes sont appliquées rétrospectivement : leur
 existence ou disponibilité historique n'est pas vérifiée. Elles illustrent une
 sensibilité, pas une prévision, et restent réservées à la recherche.
+
+Le filtre expose aussi `screen_selected` pour chaque scénario et un tableau
+`scenario_screens` : nombres de décisions sélectionnées, rejetées et
+indécidables, intervalles sélectionnés avec ou sans rendement et moyenne des
+rendements disponibles. Il utilise les mêmes seuils, fenêtre et horizon que le
+filtre principal. Les intervalles peuvent se chevaucher ; la moyenne ne décrit
+pas une performance investissable. Ces résultats ne changent pas le filtre principal.
 
 Le résultat DCF inclut une décomposition vérifiable : `projections` présente le
 FCF projeté et sa valeur actualisée pour chaque année ; `forecast_present_value`
@@ -343,9 +350,10 @@ Si un DCF dépasse la plage numérique, l'observation conserve ses données et s
 score qualité mais son DCF et la décision du filtre sont absents ;
 `dcf_blockers` et `screen_reasons` indiquent `DCF_OUT_OF_RANGE`. Les autres
 observations restent calculables. Chaque scénario indique `status` : `AVAILABLE`,
-`BLOCKED` si le DCF principal est suspendu, ou `OUT_OF_RANGE` si son propre
+`BLOCKED` si les entrées communes sont indisponibles, ou `OUT_OF_RANGE` si son propre
 calcul dépasse la plage numérique. Un scénario hors plage ne modifie ni le DCF
-principal ni la décision du filtre. Les hypothèses invalides restent des erreurs
+principal ni la décision du filtre ; inversement, un dépassement numérique du DCF
+principal ne bloque pas un scénario calculable. Les hypothèses invalides restent des erreurs
 d'entrée et ne sont pas transformées en observations indécidables.
 
 ### Fenêtre d'évaluation facultative

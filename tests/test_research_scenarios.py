@@ -53,6 +53,21 @@ class ScenarioTests(unittest.TestCase):
             with self.subTest(invalid=invalid), self.assertRaises(ValueError):
                 evaluate({}, {**self.payload, 'dcf_scenarios': invalid})
 
+    def test_scenario_screens_match_observations_and_forward_horizon(self):
+        result = evaluate(self.doc, {**self.payload, 'dcf_scenarios': self.scenarios,
+                                    'forward_days': 365, 'max_forward_delay_days': 400})
+        for i, summary in enumerate(result['scenario_screens']):
+            rows = result['observations']
+            decisions = [row['dcf_scenarios'][i]['screen_selected'] for row in rows]
+            returns = [row['forward_return'] for row, selected in zip(rows, decisions)
+                       if selected is True and row['forward_return'] is not None]
+            self.assertEqual(summary['selected'], sum(x is True for x in decisions))
+            self.assertEqual(summary['rejected'], sum(x is False for x in decisions))
+            self.assertEqual(summary['undecidable'], sum(x is None for x in decisions))
+            self.assertEqual(summary['selected_intervals'], len(returns))
+            self.assertEqual(summary['mean_return'], sum(x / len(returns) for x in returns)
+                             if returns else None)
+
 
 if __name__ == '__main__':
     unittest.main()
