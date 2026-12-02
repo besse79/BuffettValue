@@ -7,6 +7,10 @@ CAPEX_TAGS = ("PaymentsToAcquirePropertyPlantAndEquipment",)
 SHARES_TAGS = ("CommonStockSharesOutstanding",)
 NET_DEBT_TAGS = ("LongTermDebtCurrent", "LongTermDebtNoncurrent",
                  "CashAndCashEquivalentsAtCarryingValue")
+# These obligations are not included in the three-fact bridge. Their
+# relationship to reported long-term debt cannot be inferred safely.
+UNMODELED_DEBT_TAGS = ("ShortTermBorrowings", "ShortTermDebtCurrent",
+                       "FinanceLeaseLiabilityCurrent", "FinanceLeaseLiabilityNoncurrent")
 
 def net_debt(document, as_of):
     """Conservative net debt from three explicit, same-filing balance sheet facts."""
@@ -20,7 +24,10 @@ def net_debt(document, as_of):
         rows[tag] = [(row, filed, end) for row, filed, end in
                      _facts(document, "us-gaap", tag, "USD", as_of,
                             forms=("10-K", "10-K/A", "10-Q", "10-Q/A"))]
-    ends = [end for items in rows.values() for _, _, end in items]
+    extras = {tag: _facts(document, "us-gaap", tag, "USD", as_of,
+                          forms=("10-K", "10-K/A", "10-Q", "10-Q/A"))
+              for tag in UNMODELED_DEBT_TAGS}
+    ends = [end for items in (*rows.values(), *extras.values()) for _, _, end in items]
     if not ends:
         return {"status": "MISSING"}
     end = max(ends)
@@ -46,6 +53,22 @@ def net_debt(document, as_of):
     if (not common or any(item[2] != common for item in chosen)
             or len({item[1] for item in chosen}) != 1):
         return {"status": "UNRESOLVED", "period_end": end.isoformat()}
+    # Do not silently omit separately disclosed obligations or add them to the
+    # bridge: taxonomy definitions and company presentation may overlap. Only
+    # a well-formed zero in the same filing can establish that a reported
+    # component does not affect this particular bridge.
+    for tag in UNMODELED_DEBT_TAGS:
+        extra = [(row, filed) for row, filed, day in
+                 extras[tag] if day == end]
+        if not extra:
+            continue
+        latest = max(filed for _, filed in extra)
+        latest_rows = [row for row, filed in extra if filed == latest]
+        if (latest != chosen[0][1] or
+                any(_numeric_value(row) != 0 or "start" in row or
+                    row.get("accn") not in common for row in latest_rows)):
+            return {"status": "UNRESOLVED", "period_end": end.isoformat(),
+                    "reason": "UNMODELED_DEBT_COMPONENT", "component": tag}
     value = chosen[0][0] + chosen[1][0] - chosen[2][0]
     if not isfinite(value):
         return {"status": "UNRESOLVED", "period_end": end.isoformat()}

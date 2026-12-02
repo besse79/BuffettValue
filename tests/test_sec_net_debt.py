@@ -1,6 +1,7 @@
 import unittest
 
-from buffettvalue.sec import NET_DEBT_TAGS, net_debt
+from buffettvalue.sec import NET_DEBT_TAGS, UNMODELED_DEBT_TAGS, net_debt
+from test_research_cli import inputs
 from buffettvalue.research import backtest, screen_backtest
 from test_sec import document
 
@@ -76,6 +77,47 @@ class SecNetDebtTests(unittest.TestCase):
                          accn='b', start='2026-01-01'))
         self.assertEqual(net_debt(doc, '2027-02-15'),
                          {'status': 'UNRESOLVED', 'period_end': '2026-12-31'})
+
+    def test_unmodeled_debt_blocks_screen_after_filing_and_recovers(self):
+        doc, payload = inputs()
+        add_balance(doc)
+        for tag in UNMODELED_DEBT_TAGS:
+            with self.subTest(tag=tag):
+                entries = doc['facts']['us-gaap'].setdefault(tag, {'units': {'USD': []}})['units']['USD']
+                entries[:] = [dict(val=15, filed='2026-03-01', end='2025-12-31', form='10-K/A', accn='b')]
+                self.assertEqual(net_debt(doc, '2026-02-28')['value_usd'], 90)
+                self.assertEqual(net_debt(doc, '2026-03-01')['reason'], 'UNMODELED_DEBT_COMPONENT')
+                add_balance(doc, filed='2026-04-01', accn='c')
+                entries.append(dict(entries[0], val=0, filed='2026-04-01', accn='c'))
+                prices = [dict(date=day, price=10, currency='USD') for day in
+                          ('2026-03-01', '2026-03-02', '2026-04-02')]
+                result = screen_backtest(doc, prices, growth=.03, discount=.1,
+                    terminal_growth=.02, years=10, net_debt_usd=0,
+                    net_debt_source='SEC', min_quality=0, min_margin=0)
+                before, blocked, corrected = result['observations']
+                self.assertIsNotNone(before['dcf'])
+                self.assertIsNotNone(blocked['quality']['score'])
+                self.assertIsNone(blocked['dcf'])
+                self.assertIsNone(blocked['screen_selected'])
+                self.assertEqual(blocked['net_debt']['component'], tag)
+                self.assertIsNotNone(corrected['dcf'])
+                self.assertFalse(result['paper_eligible'])
+                entries.clear()
+                for debt_tag in NET_DEBT_TAGS:
+                    rows = doc['facts']['us-gaap'][debt_tag]['units']['USD']
+                    rows[:] = [row for row in rows if row['accn'] != 'c']
+
+    def test_unmodeled_debt_zero_requires_matching_filing_and_new_period_blocks(self):
+        for change in (dict(val=0, accn='other'), dict(val=None),
+                       dict(val=0, start='2025-01-01'),
+                       dict(val=0, end='2026-12-31', filed='2027-02-15')):
+            with self.subTest(change=change):
+                doc = document()
+                add_balance(doc)
+                row = dict(val=0, end='2025-12-31', filed='2026-02-15', form='10-K', accn='a')
+                row.update(change)
+                doc['facts']['us-gaap'][UNMODELED_DEBT_TAGS[0]] = {'units': {'USD': [row]}}
+                self.assertEqual(net_debt(doc, '2027-03-01')['status'], 'UNRESOLVED')
 
     def test_research_lag_freshness_and_source_conflict(self):
         doc = document()

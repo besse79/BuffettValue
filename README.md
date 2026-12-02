@@ -227,6 +227,14 @@ moins trésorerie. Les trois valeurs doivent être non négatives, porter sur la
 même date de bilan et partager un numéro de dépôt 10-K ou 10-Q. Une composante
 absente, invalide, contradictoire ou issue d'une révision partielle rend la dette
 `UNRESOLVED` et suspend le DCF, sans revenir silencieusement à un bilan antérieur.
+Si des emprunts à court terme ou des dettes de location financière sont publiés
+sous les tags `ShortTermBorrowings`, `ShortTermDebtCurrent`,
+`FinanceLeaseLiabilityCurrent` ou `FinanceLeaseLiabilityNoncurrent`, le DCF est
+suspendu sauf si les valeurs les plus récentes sont nulles et rattachées au même
+dépôt. Leur addition pourrait compter deux fois une dette déjà incluse. Le champ
+`reason` indique `UNMODELED_DEBT_COMPONENT` et `component` nomme le tag concerné.
+Un bilan plus récent contenant uniquement une telle composante suspend aussi le
+calcul. L'absence de ces tags ne prouve pas l'absence d'autres dettes.
 Les dépôts du jour du prix sont exclus. L'option est incompatible avec
 `net_debt_history` ; `net_debt_usd` reste requis pour compatibilité mais n'est
 pas utilisé dans ce mode. `max_net_debt_age_days`, si fourni, mesure l'âge depuis
