@@ -452,3 +452,20 @@ compatibles avec les éventuels ajustements de fractionnement, et une série com
 aucune de ces conditions n'est vérifiée. Les distributions ne sont pas réinvesties ;
 impôts et frais sont ignorés. Les résultats restent non certifiés et réservés à la
 recherche ; les comparaisons au benchmark existantes restent fondées sur les prix.
+
+### Sensibilité aux coûts hypothétiques
+
+`screen_backtest` et le JSON CLI acceptent `one_way_cost_bps`, un coût par
+transaction en points de base, compris entre 0 inclus et 10 000 exclu. Pour
+chaque intervalle disponible, `cost_adjusted_return` applique ce coût au prix
+d'entrée et au produit de la vente : `(prix final × (1 - coût) + distributions) /
+(prix initial × (1 + coût)) - 1`. Les distributions ne sont incluses que si
+`cash_distributions` est fourni et ne subissent pas de coût de vente. La section
+`screen.cost_sensitivity` résume séparément les intervalles sélectionnés et rejetés.
+L'horizon et la fenêtre d'évaluation existants s'appliquent ; les intervalles sans
+prix final sont exclus. L'option ne modifie ni les décisions ni les statistiques
+existantes, et les comparaisons à l'indice restent avant coûts. Ces intervalles
+indépendants peuvent se chevaucher ; ce calcul simplifié ne modélise ni fiscalité,
+liquidité, frais fixes ni portefeuille, et ne constitue pas un ordre ou une
+performance investissable. Les données restent non certifiées et réservées à la
+recherche.

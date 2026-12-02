@@ -297,7 +297,8 @@ def screen_backtest(document, prices, *, growth, discount, terminal_growth, year
                     benchmark_prices=None, net_debt_history=None, max_net_debt_age_days=None,
                     net_debt_source=None, assumptions_history=None, max_assumptions_age_days=None,
                     dcf_scenarios=None, evaluation_start=None, evaluation_end=None,
-                    sec_filing_lag_days=1, fcf_basis="latest", cash_distributions=None):
+                    sec_filing_lag_days=1, fcf_basis="latest", cash_distributions=None,
+                    one_way_cost_bps=None):
     """Evaluate a fixed screen against the next observed price interval.
 
     This is a sequence of hypothetical, independent observations, not a
@@ -314,6 +315,10 @@ def screen_backtest(document, prices, *, growth, discount, terminal_growth, year
                                      or type(max_forward_delay_days) is not int
                                      or max_forward_delay_days < 0):
         raise ValueError("invalid forward horizon")
+    if one_way_cost_bps is not None and (isinstance(one_way_cost_bps, bool)
+            or not isinstance(one_way_cost_bps, (int, float))
+            or not isfinite(one_way_cost_bps) or not 0 <= one_way_cost_bps < 10000):
+        raise ValueError("one_way_cost_bps must be finite and between 0 and 10000 exclusive")
     # Restrict the input before calculating returns so an endpoint outside the
     # evaluation period cannot leak into its statistics.
     if evaluation_start is not None or evaluation_end is not None:
@@ -392,6 +397,8 @@ def screen_backtest(document, prices, *, growth, discount, terminal_growth, year
     non_overlapping_skipped = 0
     last_endpoint = None
     days = [date.fromisoformat(row["date"]).toordinal() for row in observations]
+    cost_selected = []
+    cost_rejected = []
     selected_total_returns = []
     rejected_total_returns = []
     for index, observation in enumerate(observations):
@@ -448,6 +455,23 @@ def screen_backtest(document, prices, *, growth, discount, terminal_growth, year
                     rejected_total_returns.append(total_return)
             observation["cash_distribution_return"] = {"cash_per_share_usd": cash,
                                                          "total_return": total_return}
+        if one_way_cost_bps is not None:
+            adjusted = None
+            if interval_return is not None:
+                cost = one_way_cost_bps / 10000
+                # Entry cost is paid in addition to the purchase price; exit
+                # cost is charged on sale proceeds. Cash distributions, when
+                # supplied, are received without a sale charge.
+                cash_yield = (cash / observation["price_usd"]
+                              if distributions is not None else 0)
+                adjusted = ((1 + interval_return) * (1 - cost) + cash_yield) / (1 + cost) - 1
+                if not isfinite(adjusted):
+                    raise ValueError("cost-adjusted return out of range")
+                if selected is True:
+                    cost_selected.append(adjusted)
+                elif selected is False:
+                    cost_rejected.append(adjusted)
+            observation["cost_adjusted_return"] = adjusted
         if benchmark is not None:
             endpoint_date = (observation["forward_date"] if forward_days is not None else
                              observations[index + 1]["date"] if index + 1 < len(observations) else None)
@@ -583,6 +607,19 @@ def screen_backtest(document, prices, *, growth, discount, terminal_growth, year
         result["screen"]["cash_distribution_returns"] = {
             "selected": distribution_summary(selected_total_returns),
             "rejected": distribution_summary(rejected_total_returns),
+        }
+    if one_way_cost_bps is not None:
+        def cost_summary(values):
+            mean = sum(value / len(values) for value in values) if values else None
+            if mean is not None and not isfinite(mean):
+                raise ValueError("cost-adjusted average out of range")
+            return {"intervals": len(values), "mean_return": mean,
+                    "return_distribution": _return_distribution(values)}
+        result["screen"]["cost_sensitivity"] = {
+            "one_way_cost_bps": one_way_cost_bps,
+            "includes_cash_distributions": distributions is not None,
+            "selected": cost_summary(cost_selected),
+            "rejected": cost_summary(cost_rejected),
         }
     if dcf_scenarios is not None:
         summaries = []

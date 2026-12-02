@@ -13,7 +13,7 @@ _OPTIONAL = {"max_fcf_age_days", "max_shares_age_days",
              "net_debt_history", "max_net_debt_age_days", "net_debt_source",
              "assumptions_history", "max_assumptions_age_days", "dcf_scenarios",
              "evaluation_start", "evaluation_end", "sec_filing_lag_days", "fcf_basis",
-             "cash_distributions"}
+             "cash_distributions", "one_way_cost_bps"}
 
 
 def evaluate(document, payload):
