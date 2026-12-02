@@ -529,6 +529,31 @@ def screen_backtest(document, prices, *, growth, discount, terminal_growth, year
         "undecidable": sum(row["screen_selected"] is None for row in observations),
         "selected_without_return": selected_without_return,
     }
+    # Group by decision date, not endpoint: a forward return may cross years.
+    # Keep unavailable outcomes visible instead of treating them as zero.
+    cohorts = {}
+    for observation in observations:
+        year = observation["date"][:4]
+        cohort = cohorts.setdefault(year, {"selected": [], "rejected": [],
+                                           "undecidable": 0})
+        decision = observation["screen_selected"]
+        if decision is None:
+            cohort["undecidable"] += 1
+        else:
+            outcome = (observation["forward_return"] if forward_days is not None
+                       else observation["next_price_return"])
+            cohort["selected" if decision else "rejected"].append(outcome)
+    def cohort_group(outcomes):
+        available = [value for value in outcomes if value is not None]
+        mean = sum(value / len(available) for value in available) if available else None
+        if mean is not None and not isfinite(mean):
+            raise ValueError("cohort average return out of range")
+        return {"observations": len(outcomes), "without_return": len(outcomes) - len(available),
+                "mean_return": mean, "return_distribution": _return_distribution(available)}
+    result["screen"]["calendar_year_cohorts"] = [
+        {"year": int(year), "selected": cohort_group(group["selected"]),
+         "rejected": cohort_group(group["rejected"]), "undecidable": group["undecidable"]}
+        for year, group in cohorts.items()]
     reason_counts = {}
     for observation in observations:
         for reason in observation["screen_reasons"]:

@@ -453,6 +453,16 @@ aucune de ces conditions n'est vérifiée. Les distributions ne sont pas réinve
 impôts et frais sont ignorés. Les résultats restent non certifiés et réservés à la
 recherche ; les comparaisons au benchmark existantes restent fondées sur les prix.
 
+La section `screen.calendar_year_cohorts` ventile les observations par année
+civile de décision. Pour les décisions sélectionnées et rejetées, elle indique le
+nombre d'observations, celles sans rendement, le rendement moyen et sa distribution ;
+les décisions indécidables sont comptées séparément. Le rendement utilise le même
+horizon et la même fenêtre que le filtre principal, même si sa date finale tombe
+l'année suivante. Ces cohortes décrivent les rendements de prix avant coûts et
+distributions ; les fenêtres peuvent se chevaucher et les petits échantillons ou
+les données manquantes peuvent rendre la comparaison trompeuse. Ce n'est pas une
+performance investissable.
+
 ### Sensibilité aux coûts hypothétiques
 
 `screen_backtest` et le JSON CLI acceptent `one_way_cost_bps`, un coût par
