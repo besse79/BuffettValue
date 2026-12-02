@@ -7,6 +7,44 @@ from test_sec import document
 
 
 class SameDayFilingsTests(unittest.TestCase):
+    def test_complete_same_day_fcf_filings_block_screen_until_resolved(self):
+        doc, payload = inputs()
+        for tag in ('NetCashProvidedByUsedInOperatingActivities',
+                    'PaymentsToAcquirePropertyPlantAndEquipment'):
+            rows = doc['facts']['us-gaap'][tag]['units']['USD']
+            latest = max(rows, key=lambda row: row['end'])
+            for filed, accn in (('2026-03-02', 'a'), ('2026-03-02', 'b'),
+                                ('2026-04-01', 'c')):
+                rows.append(dict(latest, filed=filed, accn=accn))
+        payload['prices'] = [dict(date=day, price=10, currency='USD') for day in
+                             ('2026-03-02', '2026-03-03', '2026-04-02')]
+        before, ambiguous, recovered = evaluate(doc, payload)['observations']
+        self.assertIsNotNone(before['dcf'])
+        self.assertEqual(ambiguous['freshness']['fcf_status'], 'UNRESOLVED')
+        self.assertIsNone(ambiguous['quality']['score'])
+        self.assertIsNone(ambiguous['dcf'])
+        self.assertIsNone(ambiguous['screen_selected'])
+        self.assertEqual(recovered['annual_fcf'][-1]['accession'], 'c')
+        self.assertIsNotNone(recovered['dcf'])
+
+    def test_complete_same_day_debt_filings_block_dcf_until_resolved(self):
+        doc, payload = inputs()
+        for tag, value in zip(NET_DEBT_TAGS, (30, 80, 20)):
+            rows = [dict(val=value, filed=filed, end='2025-12-31',
+                         form='10-K', accn=accn) for filed, accn in
+                    (('2026-03-02', 'a'), ('2026-03-02', 'b'), ('2026-04-01', 'c'))]
+            doc['facts']['us-gaap'][tag] = {'units': {'USD': rows}}
+        payload.update(net_debt_source='SEC', prices=[
+            dict(date=day, price=10, currency='USD') for day in
+            ('2026-03-03', '2026-04-02')])
+        ambiguous, recovered = evaluate(doc, payload)['observations']
+        self.assertIsNotNone(ambiguous['quality']['score'])
+        self.assertIn('NET_DEBT_UNRESOLVED', ambiguous['dcf_blockers'])
+        self.assertIsNone(ambiguous['dcf'])
+        self.assertIsNone(ambiguous['screen_selected'])
+        self.assertEqual(recovered['net_debt']['accession'], 'c')
+        self.assertIsNotNone(recovered['dcf'])
+
     def test_partial_same_day_fcf_filing_blocks_and_later_filing_recovers(self):
         doc, payload = inputs()
         tags = ('NetCashProvidedByUsedInOperatingActivities',

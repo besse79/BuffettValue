@@ -123,6 +123,9 @@ leur rapprochement reste accepté pour les fichiers locaux simplifiés, sans vé
 de provenance ; le résultat reste réservé à la recherche.
 Un doublon sans numéro ne suffit pas à rapprocher des faits lorsque l'un des deux
 comporte aussi un numéro de dépôt : dans ce cas, un numéro commun est nécessaire.
+Lorsque plusieurs dépôts distincts à la même date contiennent chacun les deux
+faits, même avec des valeurs identiques, leur ordre est inconnu : l'exercice est
+non résolu jusqu'à une révision ultérieure permettant d'identifier un seul dépôt.
 
 Un investissement négatif dans le fait le plus récent, ou un FCF dont le calcul
 dépasse la plage numérique, rend l'exercice non résolu. Une valeur antérieure ne
@@ -306,6 +309,8 @@ instantané : une période `start` ou un numéro de dépôt fourni mais mal form
 rend la dernière observation non résolue. Les fichiers simplifiés sans numéro
 de dépôt restent admis pour les actions. Une correction ultérieure peut rétablir
 le DCF ; le score FCF reste indépendant des actions et de la dette.
+Plusieurs dépôts de dette complets à la même date rendent également le bilan non
+résolu, même si leurs valeurs concordent : aucun dépôt unique ne peut être attribué.
 
 Un fait de dette SEC portant une date `start` n'est pas un fait instantané valide.
 S'il appartient au dernier bilan ou à sa dernière révision, la dette devient

@@ -50,7 +50,7 @@ def net_debt(document, as_of):
             return {"status": "UNRESOLVED", "period_end": end.isoformat()}
         chosen.append((next(iter(values)), latest, accessions))
     common = set.intersection(*(item[2] for item in chosen))
-    if (not common or any(item[2] != common for item in chosen)
+    if (len(common) != 1 or any(item[2] != common for item in chosen)
             or len({item[1] for item in chosen}) != 1):
         return {"status": "UNRESOLVED", "period_end": end.isoformat()}
     # Do not silently omit separately disclosed obligations or add them to the
@@ -217,6 +217,10 @@ def summarize(document, as_of):
         # Same-day filings have no ordering in Company Facts. A partial
         # competing filing cannot safely be ignored, even when values agree.
         if op["accessions"] - {None} != cap["accessions"] - {None}:
+            continue
+        # Identical values in multiple filings do not identify which filing
+        # supplied the pair, and same-day filings have no reliable ordering.
+        if len(common - {None}) > 1:
             continue
         # A known accession identifies one filing and therefore one filing date.
         if common - {None} and op["filed"] != cap["filed"]:
