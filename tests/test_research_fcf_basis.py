@@ -1,0 +1,54 @@
+import unittest
+
+from buffettvalue.research_cli import evaluate
+from buffettvalue.valuation import dcf, implied_growth
+from test_research_cli import inputs
+
+
+class FcfBasisTests(unittest.TestCase):
+    def test_average_tracks_filing_cutoff_and_drives_all_valuations(self):
+        doc, payload = inputs()
+        scenario = dict(name='case', growth=.01, discount=.12, terminal_growth=.01, years=5)
+        result = evaluate(doc, {**payload, 'fcf_basis': 'five_year_average',
+                                'dcf_scenarios': [scenario]})
+        first, before, after = result['observations']
+        self.assertIsNone(first['dcf'])
+        for row in (before, after):
+            values = [r['free_cash_flow_usd'] for r in row['annual_fcf'][-5:]]
+            average = sum(v / 5 for v in values)
+            self.assertEqual(row['fcf_basis']['value_usd'], average)
+            self.assertEqual(row['fcf_basis']['period_ends'],
+                             [r['period_end'] for r in row['annual_fcf'][-5:]])
+            args = (average, payload['growth'], payload['discount'], payload['terminal_growth'],
+                    payload['years'], 0, row['shares']['value'], row['price_usd'])
+            self.assertEqual(row['dcf'], dcf(*args))
+            self.assertEqual(row['implied_growth'], implied_growth(args[0], *args[2:]))
+            self.assertEqual(row['dcf_scenarios'][0]['dcf'],
+                             dcf(average, scenario['growth'], scenario['discount'],
+                                 scenario['terminal_growth'], scenario['years'], 0,
+                                 row['shares']['value'], row['price_usd']))
+        self.assertNotEqual(before['fcf_basis']['value_usd'], after['fcf_basis']['value_usd'])
+        self.assertFalse(result['paper_eligible'])
+        self.assertFalse(result['point_in_time_verified'])
+
+    def test_insufficient_or_discontinuous_history_blocks_and_default_is_unchanged(self):
+        doc, payload = inputs()
+        for tag in ('NetCashProvidedByUsedInOperatingActivities', 'PaymentsToAcquirePropertyPlantAndEquipment'):
+            rows = doc['facts']['us-gaap'][tag]['units']['USD']
+            rows[:] = [r for r in rows if r.get('end') != '2022-12-31']
+        baseline = evaluate(doc, payload)
+        self.assertEqual(baseline, evaluate(doc, {**payload, 'fcf_basis': 'latest'}))
+        rows = evaluate(doc, {**payload, 'fcf_basis': 'five_year_average'})['observations']
+        self.assertTrue(any(r['freshness']['fcf_status'] == 'FRESH' for r in rows))
+        for row in rows:
+            self.assertIsNone(row['dcf'])
+            self.assertIsNone(row['screen_selected'])
+            if row['freshness']['fcf_status'] == 'FRESH':
+                self.assertIn('FCF_BASIS_UNAVAILABLE', row['dcf_blockers'])
+        for invalid in ('average', None, 1):
+            with self.assertRaises(ValueError):
+                evaluate(doc, {**payload, 'fcf_basis': invalid})
+
+
+if __name__ == '__main__':
+    unittest.main()

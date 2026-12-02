@@ -411,3 +411,17 @@ initial non positif, et `OUT_OF_RANGE` un calcul numérique impossible. Le champ
 vaut `null` lorsque le DCF est bloqué. Cette inversion est une illustration des
 hypothèses du modèle, pas une prévision ; elle ne modifie pas la sélection du filtre
 et n'utilise aucun cours futur. Les résultats restent réservés à la recherche.
+
+### Base de FCF sur cinq ans
+
+L'option `fcf_basis: "five_year_average"`, acceptée par `backtest`,
+`screen_backtest` et le JSON CLI, remplace le dernier FCF par la moyenne
+arithmétique des cinq derniers FCF annuels consécutifs disponibles à chaque
+observation. Le même montant sert au DCF principal, aux scénarios et à la
+croissance implicite. `fcf_basis` dans chaque observation indique le montant
+USD et les dates de fin des exercices utilisés. Sans cinq exercices consécutifs
+utilisables, le DCF et la décision sont suspendus avec le diagnostic
+`FCF_BASIS_UNAVAILABLE` ; les contrôles de fraîcheur et de provenance habituels
+s'appliquent aussi. La valeur par défaut `latest` conserve le comportement
+existant. Cette moyenne historique ne garantit pas la normalisation économique
+des flux et les résultats restent non certifiés et réservés à la recherche.

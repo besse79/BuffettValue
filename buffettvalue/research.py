@@ -47,12 +47,14 @@ def backtest(document, prices, *, growth, discount, terminal_growth, years, net_
              max_fcf_age_days=550, max_shares_age_days=550,
              net_debt_history=None, max_net_debt_age_days=None, net_debt_source=None,
              assumptions_history=None, max_assumptions_age_days=None, dcf_scenarios=None,
-             sec_filing_lag_days=1):
+             sec_filing_lag_days=1, fcf_basis="latest"):
     """Value each USD observation using filings available before that date.
 
     Adjacent price returns are descriptive only: no portfolio, trades, or claim
     that the supplied historical observations were available point in time.
     """
+    if fcf_basis not in ("latest", "five_year_average"):
+        raise ValueError("invalid fcf_basis")
     if not isinstance(prices, list) or len(prices) < 2:
         raise ValueError("at least two price observations required")
     if type(sec_filing_lag_days) is not int or sec_filing_lag_days < 1:
@@ -143,6 +145,16 @@ def backtest(document, prices, *, growth, discount, terminal_growth, years, net_
         quality = quality_score(annual) if fcf_status == "FRESH" else {
             "score": None, "reason": ("UNRESOLVED_FCF" if fcf_status == "UNRESOLVED" else
                                       "STALE_FCF" if fcf_status == "STALE" else "INSUFFICIENT_HISTORY")}
+        basis_value = annual[-1]["free_cash_flow_usd"] if fcf_status == "FRESH" else None
+        basis_periods = [annual[-1]["period_end"]] if basis_value is not None else []
+        if fcf_basis == "five_year_average":
+            basis_value = None
+            basis_periods = []
+            if quality.get("score") is not None:
+                basis_periods = [row["period_end"] for row in annual[-5:]]
+                basis_value = sum(row["free_cash_flow_usd"] / 5 for row in annual[-5:])
+                if not isfinite(basis_value):
+                    basis_value = None
         debt = net_debt_usd
         debt_date = None
         sec_debt = None
@@ -171,6 +183,8 @@ def backtest(document, prices, *, growth, discount, terminal_growth, years, net_
         blockers = []
         if fcf_status != "FRESH":
             blockers.append("FCF_" + fcf_status)
+        if fcf_basis == "five_year_average" and fcf_status == "FRESH" and basis_value is None:
+            blockers.append("FCF_BASIS_UNAVAILABLE")
         if shares_status != "FRESH":
             blockers.append("SHARES_" + shares_status)
         if assumptions is None:
@@ -183,9 +197,9 @@ def backtest(document, prices, *, growth, discount, terminal_growth, years, net_
             blockers.append("NET_DEBT_MISSING")
         elif debt_stale:
             blockers.append("NET_DEBT_STALE")
-        if assumptions is not None and not assumptions_stale and not debt_stale and fcf_status == "FRESH" and shares_status == "FRESH" and debt is not None:
+        if assumptions is not None and not assumptions_stale and not debt_stale and basis_value is not None and fcf_status == "FRESH" and shares_status == "FRESH" and debt is not None:
             try:
-                valuation = dcf(annual[-1]["free_cash_flow_usd"], *assumptions, debt,
+                valuation = dcf(basis_value, *assumptions, debt,
                                 fundamentals["shares"]["value"], price)
             except ValueError as exc:
                 if str(exc) != "DCF calculation out of range":
@@ -201,12 +215,15 @@ def backtest(document, prices, *, growth, discount, terminal_growth, years, net_
                              "freshness": {"fcf_status": fcf_status, "fcf_age_days": fcf_age,
                                            "shares_status": shares_status, "shares_age_days": shares_age},
                              "next_price_return": next_return})
+        if fcf_basis == "five_year_average":
+            observations[-1]["fcf_basis"] = {"method": fcf_basis, "value_usd": basis_value,
+                                              "period_ends": basis_periods}
         # Invert only the same admissible inputs used by the base DCF.  This
         # does not participate in the screen or use future price observations.
         if valuation is not None:
             try:
                 observations[-1]["implied_growth"] = implied_growth(
-                    annual[-1]["free_cash_flow_usd"], assumptions[1], assumptions[2],
+                    basis_value, assumptions[1], assumptions[2],
                     assumptions[3], debt, shares["value"], price)
             except ValueError as exc:
                 if str(exc) != "DCF calculation out of range":
@@ -225,7 +242,7 @@ def backtest(document, prices, *, growth, discount, terminal_growth, years, net_
                 status = "AVAILABLE" if inputs_available else "BLOCKED"
                 if inputs_available:
                     try:
-                        scenario_dcf = dcf(annual[-1]["free_cash_flow_usd"], *values,
+                        scenario_dcf = dcf(basis_value, *values,
                                            debt, shares["value"], price)
                     except ValueError as exc:
                         if str(exc) != "DCF calculation out of range":
@@ -263,7 +280,7 @@ def screen_backtest(document, prices, *, growth, discount, terminal_growth, year
                     benchmark_prices=None, net_debt_history=None, max_net_debt_age_days=None,
                     net_debt_source=None, assumptions_history=None, max_assumptions_age_days=None,
                     dcf_scenarios=None, evaluation_start=None, evaluation_end=None,
-                    sec_filing_lag_days=1):
+                    sec_filing_lag_days=1, fcf_basis="latest"):
     """Evaluate a fixed screen against the next observed price interval.
 
     This is a sequence of hypothetical, independent observations, not a
@@ -321,7 +338,8 @@ def screen_backtest(document, prices, *, growth, discount, terminal_growth, year
                       max_net_debt_age_days=max_net_debt_age_days,
                       net_debt_source=net_debt_source, assumptions_history=assumptions_history,
                       max_assumptions_age_days=max_assumptions_age_days,
-                      dcf_scenarios=dcf_scenarios, sec_filing_lag_days=sec_filing_lag_days)
+                      dcf_scenarios=dcf_scenarios, sec_filing_lag_days=sec_filing_lag_days,
+                      fcf_basis=fcf_basis)
     if evaluation_start is not None or evaluation_end is not None:
         result["evaluation_window"] = {"start": start.isoformat() if start else None,
                                        "end": end.isoformat() if end else None}
