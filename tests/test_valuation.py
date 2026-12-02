@@ -38,6 +38,8 @@ class DCFAuditTest(unittest.TestCase):
   self.assertAlmostEqual(result['terminal_value'], 121 * 1.02 / (0.2 - 0.02))
   self.assertAlmostEqual(result['terminal_present_value'], result['terminal_value'] / 1.2**2)
   self.assertAlmostEqual(result['enterprise_value'], result['forecast_present_value'] + result['terminal_present_value'])
+  self.assertAlmostEqual(result['terminal_share_of_enterprise_value'],
+                         result['terminal_present_value'] / result['enterprise_value'])
   self.assertAlmostEqual(result['equity_value'], result['enterprise_value'] - 20)
   self.assertAlmostEqual(result['intrinsic_per_share'], result['equity_value'] / 10)
 
@@ -46,3 +48,12 @@ class DCFAuditTest(unittest.TestCase):
   self.assertLess(result['projections'][0]['present_value'], 0)
   self.assertAlmostEqual(result['equity_value'], result['enterprise_value'] + 50)
   self.assertIsNone(result['margin_of_safety'])
+  self.assertIsNone(result['terminal_share_of_enterprise_value'])
+
+ def test_terminal_share_is_independent_of_debt_and_undefined_for_zero_fcf(self):
+  base = dcf(100, .03, .1, .02, 10, 0, 10, 5)
+  indebted = dcf(100, .03, .1, .02, 10, 100000, 10, 5)
+  self.assertEqual(base['terminal_share_of_enterprise_value'], indebted['terminal_share_of_enterprise_value'])
+  self.assertGreater(base['terminal_share_of_enterprise_value'], 0)
+  self.assertLess(base['terminal_share_of_enterprise_value'], 1)
+  self.assertIsNone(dcf(0, .03, .1, .02, 10, -50, 10, 5)['terminal_share_of_enterprise_value'])

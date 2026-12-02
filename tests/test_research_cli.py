@@ -57,6 +57,9 @@ class ResearchCLITests(unittest.TestCase):
             self.assertIsNone(first["screen_selected"])
             self.assertEqual(second["annual_fcf"][-1]["free_cash_flow_usd"], 80)
             self.assertEqual(second["quality"]["score"], 5)
+            valuation = second["dcf"]
+            self.assertAlmostEqual(valuation["terminal_share_of_enterprise_value"],
+                                   valuation["terminal_present_value"] / valuation["enterprise_value"])
             self.assertTrue(second["screen_selected"])
             self.assertEqual(last["annual_fcf"][-1]["free_cash_flow_usd"], 900)
             self.assertAlmostEqual(result["screen"]["mean_next_price_return"], .2)

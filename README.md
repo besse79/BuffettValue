@@ -345,6 +345,11 @@ valeurs actualisées, puis `equity_value` déduit la dette nette (une valeur né
 représente une trésorerie nette). Ces montants utilisent la même devise que les
 entrées ; ils ne certifient ni les hypothèses ni les données. Cette décomposition
 est aussi disponible dans les DCF et scénarios du backtest de recherche.
+`terminal_share_of_enterprise_value` mesure la part de la valeur d'entreprise
+attribuée à la valeur terminale actualisée, avant déduction de la dette nette.
+Une part élevée indique une forte dépendance aux hypothèses au-delà de l'horizon
+explicite ; elle ne constitue pas un score ni une décision. Elle vaut `null`
+si le FCF initial ou la valeur d'entreprise n'est pas positif.
 
 Si un DCF dépasse la plage numérique, l'observation conserve ses données et son
 score qualité mais son DCF et la décision du filtre sont absents ;

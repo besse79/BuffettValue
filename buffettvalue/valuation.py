@@ -34,10 +34,15 @@ def dcf(free_cash_flow: float, growth: float, discount: float,
     margin = 1 - price / intrinsic if intrinsic > 0 else None
     if margin is not None and not isfinite(margin):
         raise ValueError('DCF calculation out of range')
+    # This ratio describes the enterprise value bridge, before net debt. It is
+    # not meaningful as a concentration measure for nonpositive cash flows.
+    terminal_share = (terminal_present_value / enterprise_value
+                      if free_cash_flow > 0 and enterprise_value > 0 else None)
     return {'intrinsic_per_share': intrinsic, 'margin_of_safety': margin,
             'projections': projections, 'forecast_present_value': present_value,
             'terminal_value': terminal_value, 'terminal_present_value': terminal_present_value,
             'enterprise_value': enterprise_value, 'equity_value': equity_value,
+            'terminal_share_of_enterprise_value': terminal_share,
             'paper_eligible': False, 'reason': 'FINANCIALS_PUBLICATION_DATES_NOT_VERIFIED'}
 
 
