@@ -394,3 +394,15 @@ sont pas certifiées et restent réservées à la recherche.
 Une date de fin postérieure à la date de dépôt est également rejetée dès que
 ce dépôt entre dans la date de référence. Elle ne peut donc pas masquer une
 révision invalide en laissant apparaître une ancienne valeur comme actuelle.
+
+### Croissance implicite du cours
+
+Chaque observation de `backtest` avec un DCF disponible comprend `implied_growth` :
+la croissance annuelle constante du FCF qui reproduit le cours dans le même modèle,
+avec les mêmes actions, dette, horizon, taux d'actualisation et croissance terminale.
+La recherche est bornée entre -99 % et +100 % par an ; `BELOW_RANGE` et
+`ABOVE_RANGE` signalent un cours hors de cette plage, `NONPOSITIVE_FCF` un FCF
+initial non positif, et `OUT_OF_RANGE` un calcul numérique impossible. Le champ
+vaut `null` lorsque le DCF est bloqué. Cette inversion est une illustration des
+hypothèses du modèle, pas une prévision ; elle ne modifie pas la sélection du filtre
+et n'utilise aucun cours futur. Les résultats restent réservés à la recherche.

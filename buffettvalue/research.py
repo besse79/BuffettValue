@@ -4,7 +4,7 @@ from datetime import date, timedelta
 from math import isfinite
 
 from .sec import summarize, net_debt as sec_net_debt
-from .valuation import dcf
+from .valuation import dcf, implied_growth
 
 
 def quality_score(annual_fcf):
@@ -201,6 +201,20 @@ def backtest(document, prices, *, growth, discount, terminal_growth, years, net_
                              "freshness": {"fcf_status": fcf_status, "fcf_age_days": fcf_age,
                                            "shares_status": shares_status, "shares_age_days": shares_age},
                              "next_price_return": next_return})
+        # Invert only the same admissible inputs used by the base DCF.  This
+        # does not participate in the screen or use future price observations.
+        if valuation is not None:
+            try:
+                observations[-1]["implied_growth"] = implied_growth(
+                    annual[-1]["free_cash_flow_usd"], assumptions[1], assumptions[2],
+                    assumptions[3], debt, shares["value"], price)
+            except ValueError as exc:
+                if str(exc) != "DCF calculation out of range":
+                    raise
+                observations[-1]["implied_growth"] = {"status": "OUT_OF_RANGE", "growth": None,
+                    "lower_bound": -0.99, "upper_bound": 1.0, "research_only": True}
+        else:
+            observations[-1]["implied_growth"] = None
         if scenarios is not None:
             scenario_results = []
             for name, values in scenarios:

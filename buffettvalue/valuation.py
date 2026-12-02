@@ -39,3 +39,45 @@ def dcf(free_cash_flow: float, growth: float, discount: float,
             'terminal_value': terminal_value, 'terminal_present_value': terminal_present_value,
             'enterprise_value': enterprise_value, 'equity_value': equity_value,
             'paper_eligible': False, 'reason': 'FINANCIALS_PUBLICATION_DATES_NOT_VERIFIED'}
+
+
+def implied_growth(free_cash_flow, discount, terminal_growth, years, net_debt,
+                   shares, price, *, lower=-0.99, upper=1.0):
+    """Find the constant forecast growth implied by price within explicit bounds.
+
+    This is a model inversion, not a forecast. A positive starting FCF makes
+    intrinsic value strictly increasing over the allowed growth domain.
+    """
+    if (isinstance(lower, bool) or isinstance(upper, bool)
+            or not isinstance(lower, (int, float)) or not isinstance(upper, (int, float))
+            or not isfinite(lower) or not isfinite(upper) or lower <= -1 or lower >= upper):
+        raise ValueError('invalid growth bounds')
+    # Validate all inputs even if inversion is unavailable.
+    dcf(free_cash_flow, 0, discount, terminal_growth, years, net_debt, shares, price)
+    result = {'growth': None, 'lower_bound': lower, 'upper_bound': upper,
+              'research_only': True}
+    if free_cash_flow <= 0:
+        return dict(result, status='NONPOSITIVE_FCF')
+    try:
+        low_value = dcf(free_cash_flow, lower, discount, terminal_growth, years,
+                        net_debt, shares, price)['intrinsic_per_share']
+        high_value = dcf(free_cash_flow, upper, discount, terminal_growth, years,
+                         net_debt, shares, price)['intrinsic_per_share']
+        if price < low_value:
+            return dict(result, status='BELOW_RANGE')
+        if price > high_value:
+            return dict(result, status='ABOVE_RANGE')
+        lo, hi = lower, upper
+        for _ in range(60):
+            mid = lo + (hi - lo) / 2
+            value = dcf(free_cash_flow, mid, discount, terminal_growth, years,
+                        net_debt, shares, price)['intrinsic_per_share']
+            if value < price:
+                lo = mid
+            else:
+                hi = mid
+        return dict(result, status='AVAILABLE', growth=lo + (hi - lo) / 2)
+    except ValueError as exc:
+        if str(exc) != 'DCF calculation out of range':
+            raise
+        return dict(result, status='OUT_OF_RANGE')
