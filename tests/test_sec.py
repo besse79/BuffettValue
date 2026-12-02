@@ -63,9 +63,8 @@ class SecTests(unittest.TestCase):
         d["facts"]["us-gaap"]["NetCashProvidedByUsedInOperatingActivities"]["units"]["USD"] = [fact(100, "2025-12-01")]
         d["facts"]["dei"]["EntityCommonStockSharesOutstanding"]["units"]["shares"] = [
             {"val": 10, "filed": "2025-12-01", "end": "2025-12-31"}]
-        r = summarize(d, "2026-03-01")
-        self.assertEqual(r["annual_fcf"], [])
-        self.assertIsNone(r["shares"])
+        with self.assertRaisesRegex(ValueError, "period end after filing"):
+            summarize(d, "2026-03-01")
 
     def test_negative_capex_not_used_to_inflate_fcf(self):
         d = document()

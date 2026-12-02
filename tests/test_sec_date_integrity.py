@@ -8,6 +8,41 @@ from test_sec_net_debt import add_balance
 
 
 class DateIntegrityTests(unittest.TestCase):
+    def test_period_after_filing_fails_closed_for_each_input(self):
+        for kind in ('operating', 'capex', 'shares', 'debt'):
+            with self.subTest(kind=kind):
+                doc = document()
+                if kind == 'debt':
+                    add_balance(doc)
+                    rows = doc['facts']['us-gaap']['LongTermDebtCurrent']['units']['USD']
+                    rows.append({'val': 1, 'form': '10-Q', 'filed': '2026-04-01',
+                                 'end': '2026-04-02', 'accn': 'bad-date'})
+                    parse = net_debt
+                elif kind == 'shares':
+                    rows = doc['facts']['dei']['EntityCommonStockSharesOutstanding']['units']['shares']
+                    rows.append({'val': 30, 'filed': '2026-04-01', 'end': '2026-04-02'})
+                    parse = summarize
+                else:
+                    tag = ('NetCashProvidedByUsedInOperatingActivities' if kind == 'operating'
+                           else 'PaymentsToAcquirePropertyPlantAndEquipment')
+                    rows = doc['facts']['us-gaap'][tag]['units']['USD']
+                    rows.append(fact(999, '2026-04-01', end='2026-04-02'))
+                    parse = summarize
+                parse(doc, '2026-03-31')
+                with self.assertRaisesRegex(ValueError, 'period end after filing'):
+                    parse(doc, '2026-04-01')
+
+    def test_impossible_date_blocks_research_after_filing_lag(self):
+        doc, payload = inputs()
+        rows = doc['facts']['us-gaap']['NetCashProvidedByUsedInOperatingActivities']['units']['USD']
+        rows.append(fact(999, '2026-03-01', end='2026-03-02'))
+        payload['prices'] = [dict(date=day, price=10, currency='USD')
+                             for day in ('2026-02-28', '2026-03-01')]
+        evaluate(doc, payload)
+        payload['prices'][1]['date'] = '2026-03-02'
+        with self.assertRaisesRegex(ValueError, 'period end after filing'):
+            evaluate(doc, payload)
+
     def test_bad_period_end_blocks_only_after_known_filing(self):
         doc, payload = inputs()
         rows = doc['facts']['us-gaap']['NetCashProvidedByUsedInOperatingActivities']['units']['USD']

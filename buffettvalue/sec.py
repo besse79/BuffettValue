@@ -78,7 +78,7 @@ def _facts(document, taxonomy, tag, unit, as_of, forms=None):
         except (KeyError, TypeError, ValueError, OverflowError):
             raise ValueError("invalid SEC period end date") from None
         if end > filed:
-            continue
+            raise ValueError("SEC period end after filing date")
         valid.append((row, filed, end))
     return valid
 

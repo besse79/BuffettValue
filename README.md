@@ -382,3 +382,7 @@ référence ; avant cette date, le fait futur est ignoré. Ces contrôles s'appl
 aux flux annuels, aux actions et, lorsqu'elle est demandée, à la dette SEC. Un
 fichier invalide doit être corrigé ou remplacé ; même corrigées, les données ne
 sont pas certifiées et restent réservées à la recherche.
+
+Une date de fin postérieure à la date de dépôt est également rejetée dès que
+ce dépôt entre dans la date de référence. Elle ne peut donc pas masquer une
+révision invalide en laissant apparaître une ancienne valeur comme actuelle.
