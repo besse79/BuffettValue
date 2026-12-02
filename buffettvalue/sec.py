@@ -173,6 +173,12 @@ def summarize(document, as_of):
             if other[0] > period[1]:
                 break
             overlapping.update((period, other))
+    # An annual fact with an unknown start may cover any earlier date. If
+    # its end falls inside a known annual period, that period cannot safely
+    # be treated as independent, even when the malformed fact ends earlier.
+    unknown_ends = operating_unknown | capex_unknown
+    overlapping.update(period for period in periods
+                       if any(period[0] <= end <= period[1] for end in unknown_ends))
     annual = []
     for period in years:
         if period in overlapping:

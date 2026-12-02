@@ -48,7 +48,7 @@ strictement chronologiques et positifs. Pour chaque date, seuls les dépôts jus
 veille sont utilisés : la date SEC ne précise pas l'heure de disponibilité. Le score
 qualité va de 0 à 6 : un point par année de FCF positif sur cinq exercices consécutifs,
 et un point si le FCF du dernier exercice dépasse celui du premier. Un historique
-insuffisant ou discontinu ne produit aucun score. Les périodes annuelles qui se chevauchent sont exclues lorsque les faits ne permettent pas de les départager, même si une période concurrente ne contient qu’un seul des deux faits ou contient des valeurs contradictoires ; un ancien exercice peut alors rester visible dans l’historique. Le DCF utilise le dernier FCF,
+insuffisant ou discontinu ne produit aucun score. Les périodes annuelles qui se chevauchent sont exclues lorsque les faits ne permettent pas de les départager, même si une période concurrente ne contient qu’un seul des deux faits ou contient des valeurs contradictoires ; une date de début manquante ou invalide exclut aussi toute période connue contenant sa date de fin tant que ce fait reste non résolu ; un ancien exercice peut alors rester visible dans l’historique. Le DCF utilise le dernier FCF,
 les actions publiées et la dette nette USD fournie par l'utilisateur.
 
 ```python
