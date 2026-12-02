@@ -503,3 +503,19 @@ point attribué lorsque le dernier FCF dépasse le premier. La somme de ces poin
 reconstitue le score ; aucune preuve de score n'est émise lorsque celui-ci est
 indisponible. Les dates suivent le délai SEC appliqué à chaque observation ; elles
 ne certifient pas les faits ni leur disponibilité historique.
+
+### Baisse maximale observée
+
+L'option booléenne `observed_drawdown` de `screen_backtest` et du JSON CLI
+ajoute `observed_max_drawdown` à chaque observation ayant un rendement disponible.
+Elle mesure la plus forte baisse entre un sommet et un cours ultérieur parmi les
+prix fournis, début et fin de l'intervalle inclus. Une valeur de zéro signifie
+qu'aucune baisse n'a été observée ; une absence de cours final produit `null`.
+La section `screen.observed_drawdown` présente séparément les distributions des
+intervalles sélectionnés et rejetés. Les décisions indécidables sont exclues.
+La fenêtre et l'horizon existants s'appliquent, sans changer les décisions ni les
+rendements. Les cours intermédiaires ne servent qu'au diagnostic après décision.
+Les observations clairsemées peuvent masquer des baisses, et les prix doivent
+être comparables (notamment après fractionnement). Dividendes, frais et liquidité
+sont exclus ; cette mesure ne décrit pas le risque d'un portefeuille et reste
+réservée à la recherche non certifiée.

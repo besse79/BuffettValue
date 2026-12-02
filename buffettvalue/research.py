@@ -317,7 +317,7 @@ def screen_backtest(document, prices, *, growth, discount, terminal_growth, year
                     net_debt_source=None, assumptions_history=None, max_assumptions_age_days=None,
                     dcf_scenarios=None, evaluation_start=None, evaluation_end=None,
                     sec_filing_lag_days=1, fcf_basis="latest", cash_distributions=None,
-                    one_way_cost_bps=None):
+                    one_way_cost_bps=None, observed_drawdown=False):
     """Evaluate a fixed screen against the next observed price interval.
 
     This is a sequence of hypothetical, independent observations, not a
@@ -325,6 +325,8 @@ def screen_backtest(document, prices, *, growth, discount, terminal_growth, year
     """
     if type(min_quality) is not int or not 0 <= min_quality <= 6:
         raise ValueError("min_quality must be an integer between 0 and 6")
+    if type(observed_drawdown) is not bool:
+        raise ValueError("observed_drawdown must be a boolean")
     if (isinstance(min_margin, bool) or not isinstance(min_margin, (int, float))
             or not isfinite(min_margin) or not 0 <= min_margin < 1):
         raise ValueError("min_margin must be between 0 inclusive and 1 exclusive")
@@ -420,6 +422,7 @@ def screen_backtest(document, prices, *, growth, discount, terminal_growth, year
     cost_rejected = []
     selected_total_returns = []
     rejected_total_returns = []
+    drawdowns = {True: [], False: []}
     for index, observation in enumerate(observations):
         score = observation["quality"]["score"]
         valuation = observation["dcf"]
@@ -456,6 +459,19 @@ def screen_backtest(document, prices, *, growth, discount, terminal_growth, year
             interval_return = observation["forward_return"]
         else:
             interval_return = observation["next_price_return"]
+        if observed_drawdown:
+            drawdown = None
+            if interval_return is not None:
+                endpoint_index = endpoint if forward_days is not None else index + 1
+                peak = observation["price_usd"]
+                drawdown = 0.0
+                for point in observations[index + 1:endpoint_index + 1]:
+                    price = point["price_usd"]
+                    peak = max(peak, price)
+                    drawdown = min(drawdown, price / peak - 1)
+                if selected is not None:
+                    drawdowns[selected].append(drawdown)
+            observation["observed_max_drawdown"] = drawdown
         if distributions is not None:
             end_date = (observation["forward_date"] if forward_days is not None else
                         observations[index + 1]["date"] if index + 1 < len(observations) else None)
@@ -548,6 +564,11 @@ def screen_backtest(document, prices, *, growth, discount, terminal_growth, year
         "undecidable": sum(row["screen_selected"] is None for row in observations),
         "selected_without_return": selected_without_return,
     }
+    if observed_drawdown:
+        result["screen"]["observed_drawdown"] = {
+            name: {"intervals": len(drawdowns[decision]),
+                   "distribution": _return_distribution(drawdowns[decision])}
+            for name, decision in (("selected", True), ("rejected", False))}
     # Group by decision date, not endpoint: a forward return may cross years.
     # Keep unavailable outcomes visible instead of treating them as zero.
     cohorts = {}
