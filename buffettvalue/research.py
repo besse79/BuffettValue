@@ -297,7 +297,7 @@ def screen_backtest(document, prices, *, growth, discount, terminal_growth, year
                     benchmark_prices=None, net_debt_history=None, max_net_debt_age_days=None,
                     net_debt_source=None, assumptions_history=None, max_assumptions_age_days=None,
                     dcf_scenarios=None, evaluation_start=None, evaluation_end=None,
-                    sec_filing_lag_days=1, fcf_basis="latest"):
+                    sec_filing_lag_days=1, fcf_basis="latest", cash_distributions=None):
     """Evaluate a fixed screen against the next observed price interval.
 
     This is a sequence of hypothetical, independent observations, not a
@@ -329,6 +329,24 @@ def screen_backtest(document, prices, *, growth, discount, terminal_growth, year
         _parse_prices(prices)
         prices = [row for row in prices if (start is None or date.fromisoformat(row["date"]) >= start)
                   and (end is None or date.fromisoformat(row["date"]) <= end)]
+    distributions = None
+    if cash_distributions is not None:
+        if not isinstance(cash_distributions, list):
+            raise ValueError("cash_distributions must be a list")
+        distributions = []
+        for row in cash_distributions:
+            try:
+                if not isinstance(row, dict) or set(row) != {"date", "amount", "currency"}:
+                    raise ValueError("invalid cash distribution")
+                day = date.fromisoformat(row["date"])
+                amount = row["amount"]
+                if (row["currency"] != "USD" or isinstance(amount, bool)
+                        or not isinstance(amount, (int, float)) or not isfinite(amount)
+                        or amount < 0 or (distributions and day <= distributions[-1][0])):
+                    raise ValueError("invalid cash distribution")
+                distributions.append((day, amount))
+            except (TypeError, KeyError, OverflowError) as exc:
+                raise ValueError("invalid cash distribution") from exc
     benchmark = None
     if benchmark_prices is not None:
         if not isinstance(benchmark_prices, list):
@@ -374,6 +392,8 @@ def screen_backtest(document, prices, *, growth, discount, terminal_growth, year
     non_overlapping_skipped = 0
     last_endpoint = None
     days = [date.fromisoformat(row["date"]).toordinal() for row in observations]
+    selected_total_returns = []
+    rejected_total_returns = []
     for index, observation in enumerate(observations):
         score = observation["quality"]["score"]
         valuation = observation["dcf"]
@@ -410,6 +430,24 @@ def screen_backtest(document, prices, *, growth, discount, terminal_growth, year
             interval_return = observation["forward_return"]
         else:
             interval_return = observation["next_price_return"]
+        if distributions is not None:
+            end_date = (observation["forward_date"] if forward_days is not None else
+                        observations[index + 1]["date"] if index + 1 < len(observations) else None)
+            total_return = None
+            cash = None
+            if end_date is not None:
+                start_day = date.fromisoformat(observation["date"])
+                end_day = date.fromisoformat(end_date)
+                cash = sum(amount for day, amount in distributions if start_day < day <= end_day)
+                total_return = interval_return + cash / observation["price_usd"]
+                if not isfinite(cash) or not isfinite(total_return):
+                    raise ValueError("distribution return out of range")
+                if selected is True:
+                    selected_total_returns.append(total_return)
+                elif selected is False:
+                    rejected_total_returns.append(total_return)
+            observation["cash_distribution_return"] = {"cash_per_share_usd": cash,
+                                                         "total_return": total_return}
         if benchmark is not None:
             endpoint_date = (observation["forward_date"] if forward_days is not None else
                              observations[index + 1]["date"] if index + 1 < len(observations) else None)
@@ -534,6 +572,17 @@ def screen_backtest(document, prices, *, growth, discount, terminal_growth, year
             "selected_intervals_without_benchmark": unmatched_benchmark,
             "mean_asset_return": means[0], "mean_benchmark_return": means[1],
             "mean_excess_return": means[2],
+        }
+    if distributions is not None:
+        def distribution_summary(values):
+            mean = sum(value / len(values) for value in values) if values else None
+            if mean is not None and not isfinite(mean):
+                raise ValueError("distribution average out of range")
+            return {"intervals": len(values), "mean_total_return": mean,
+                    "return_distribution": _return_distribution(values)}
+        result["screen"]["cash_distribution_returns"] = {
+            "selected": distribution_summary(selected_total_returns),
+            "rejected": distribution_summary(rejected_total_returns),
         }
     if dcf_scenarios is not None:
         summaries = []

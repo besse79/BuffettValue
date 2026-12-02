@@ -435,3 +435,20 @@ pour un échantillon vide, les trois valeurs sont `null` et les nombres sont nul
 Ces statistiques utilisent les mêmes intervalles et le même horizon que chaque
 section. Elles décrivent les prix fournis, sans corriger les chevauchements,
 dividendes, frais ou biais de sélection.
+
+### Distributions en espèces dans la recherche
+
+Le filtre hors ligne accepte facultativement `cash_distributions`, une liste locale
+strictement chronologique d'objets `{"date": "2024-06-01", "amount": 0.25,
+"currency": "USD"}`. La date est la date ex-dividende et le montant est en USD
+par action. Pour chaque intervalle de prix disponible, le résultat supplémentaire
+`cash_distribution_return` ajoute les distributions dont la date est strictement
+postérieure au début et antérieure ou égale à la fin : `(prix final - prix initial +
+somme des distributions) / prix initial`. Les moyennes et distributions des
+intervalles sélectionnés et rejetés figurent dans `screen.cash_distribution_returns`.
+La série vide signifie explicitement aucune distribution ; son omission conserve
+la sortie historique. Utiliser des prix non ajustés pour les dividendes, des montants
+compatibles avec les éventuels ajustements de fractionnement, et une série complète :
+aucune de ces conditions n'est vérifiée. Les distributions ne sont pas réinvesties ;
+impôts et frais sont ignorés. Les résultats restent non certifiés et réservés à la
+recherche ; les comparaisons au benchmark existantes restent fondées sur les prix.
