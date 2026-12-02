@@ -24,10 +24,13 @@ class ResearchTests(unittest.TestCase):
         self.assertFalse(result['point_in_time_verified'])
 
     def test_quality_requires_consecutive_history(self):
-        rows = [dict(period_end=f'{year}-12-31', free_cash_flow_usd=value)
+        rows = [dict(period_start=f'{year}-01-01', period_end=f'{year}-12-31', free_cash_flow_usd=value)
                 for year, value in zip(range(2021, 2026), [1, 2, -1, 4, 5])]
         self.assertEqual(quality_score(rows)['score'], 5)
         self.assertIsNone(quality_score(rows[:-1])['score'])
+        missing_start = [dict(row) for row in rows]
+        del missing_start[2]['period_start']
+        self.assertEqual(quality_score(missing_start)['reason'], 'NONCONSECUTIVE_HISTORY')
         rows[2]['period_end'] = '2020-12-31'
         self.assertEqual(quality_score(rows)['reason'], 'NONCONSECUTIVE_HISTORY')
 

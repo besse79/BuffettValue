@@ -6,6 +6,23 @@ from test_research_cli import inputs
 
 
 class FcfBasisTests(unittest.TestCase):
+    def test_gap_between_fiscal_periods_blocks_score_and_average(self):
+        doc, payload = inputs()
+        for tag in ('NetCashProvidedByUsedInOperatingActivities', 'PaymentsToAcquirePropertyPlantAndEquipment'):
+            for fact in doc['facts']['us-gaap'][tag]['units']['USD']:
+                if fact['end'] == '2023-12-31':
+                    fact['start'] = '2023-01-15'
+        row = evaluate(doc, {**payload, 'fcf_basis': 'five_year_average'})['observations'][1]
+        self.assertEqual(len(row['annual_fcf']), 5)
+        self.assertEqual(row['quality']['reason'], 'NONCONSECUTIVE_HISTORY')
+        self.assertIsNone(row['dcf'])
+        self.assertIn('FCF_BASIS_UNAVAILABLE', row['dcf_blockers'])
+        self.assertIsNone(row['screen_selected'])
+        # Latest-FCF valuation remains possible, but cannot yield a screen decision.
+        latest = evaluate(doc, payload)['observations'][1]
+        self.assertIsNotNone(latest['dcf'])
+        self.assertIsNone(latest['screen_selected'])
+
     def test_average_tracks_filing_cutoff_and_drives_all_valuations(self):
         doc, payload = inputs()
         scenario = dict(name='case', growth=.01, discount=.12, terminal_growth=.01, years=5)

@@ -15,6 +15,15 @@ def quality_score(annual_fcf):
     ends = [date.fromisoformat(row["period_end"]) for row in rows]
     if any(not 330 <= (b - a).days <= 400 for a, b in zip(ends, ends[1:])):
         return {"score": None, "reason": "NONCONSECUTIVE_HISTORY"}
+    # End dates alone cannot establish continuity: a shortened fiscal period
+    # may leave a gap even when adjacent year ends are roughly a year apart.
+    try:
+        starts = [date.fromisoformat(row["period_start"]) for row in rows]
+    except (KeyError, TypeError, ValueError):
+        return {"score": None, "reason": "NONCONSECUTIVE_HISTORY"}
+    if (any(not 330 <= (end - start).days <= 380 for start, end in zip(starts, ends))
+            or any((start - end).days != 1 for end, start in zip(ends, starts[1:]))):
+        return {"score": None, "reason": "NONCONSECUTIVE_HISTORY"}
     values = [row["free_cash_flow_usd"] for row in rows]
     positive = sum(value > 0 for value in values)
     # Five points for positive years and one for growth from first to last.
