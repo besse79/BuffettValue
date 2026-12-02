@@ -157,7 +157,9 @@ class AccessionPairingTests(unittest.TestCase):
         cap[:] = [dict(cap[0], accn="b")]
         for rows in (op[:], list(reversed(op))):
             op[:] = rows
-            self.assertEqual(summarize(d, "2026-03-01")["annual_fcf"][0]["free_cash_flow_usd"], 80)
+            result = summarize(d, "2026-03-01")
+            self.assertEqual(result["annual_fcf"], [])
+            self.assertEqual(result["latest_fcf_status"], "UNRESOLVED")
 
     def test_missing_or_different_accession_does_not_pair_with_known_filing(self):
         for accession in (None, "other"):

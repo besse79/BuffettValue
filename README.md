@@ -469,3 +469,11 @@ indépendants peuvent se chevaucher ; ce calcul simplifié ne modélise ni fisca
 liquidité, frais fixes ni portefeuille, et ne constitue pas un ordre ou une
 performance investissable. Les données restent non certifiées et réservées à la
 recherche.
+
+Pour les faits SEC du même jour, plusieurs numéros d'accès sans ordre temporel
+fiable ne sont pas assemblés si une déclaration concurrente ne contient qu'une
+partie des éléments nécessaires. Le FCF ou la dette nette reste alors non résolu
+jusqu'à une déclaration ultérieure cohérente. Chaque FCF annuel expose aussi
+`provenance_complete` : `false` signale qu'au moins un fait retenu n'a pas de
+numéro d'accès, même si un autre fait identique en possède un. Ces contrôles ne
+certifient pas les données ni leur disponibilité historique.

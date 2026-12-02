@@ -43,7 +43,8 @@ def net_debt(document, as_of):
             return {"status": "UNRESOLVED", "period_end": end.isoformat()}
         chosen.append((next(iter(values)), latest, accessions))
     common = set.intersection(*(item[2] for item in chosen))
-    if not common or len({item[1] for item in chosen}) != 1:
+    if (not common or any(item[2] != common for item in chosen)
+            or len({item[1] for item in chosen}) != 1):
         return {"status": "UNRESOLVED", "period_end": end.isoformat()}
     value = chosen[0][0] + chosen[1][0] - chosen[2][0]
     if not isfinite(value):
@@ -190,6 +191,10 @@ def summarize(document, as_of):
         common = op["accessions"] & cap["accessions"]
         if not (common - {None}) and not (op["accessions"] == cap["accessions"] == {None}):
             continue
+        # Same-day filings have no ordering in Company Facts. A partial
+        # competing filing cannot safely be ignored, even when values agree.
+        if op["accessions"] - {None} != cap["accessions"] - {None}:
+            continue
         # A known accession identifies one filing and therefore one filing date.
         if common - {None} and op["filed"] != cap["filed"]:
             continue
@@ -201,7 +206,8 @@ def summarize(document, as_of):
                        "period_end": period[1].isoformat(), "operating_cash_flow_usd": op["value"],
                        "capex_usd": cap["value"], "free_cash_flow_usd": fcf,
                        "operating_filed": op["filed"].isoformat(), "capex_filed": cap["filed"].isoformat(),
-                       "accession": sorted(common - {None})[0] if common - {None} else None})
+                       "accession": sorted(common - {None})[0] if common - {None} else None,
+                       "provenance_complete": None not in op["accessions"] | cap["accessions"]})
     # An unresolved newer period must not silently turn an older FCF into the
     # latest one. Keep the usable history for inspection, and expose whether
     # its most recent period is actually resolved.
