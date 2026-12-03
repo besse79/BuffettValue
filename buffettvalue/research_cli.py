@@ -16,7 +16,7 @@ _OPTIONAL = {"max_fcf_age_days", "max_shares_age_days",
              "cash_distributions", "one_way_cost_bps", "observed_drawdown",
              "annualized_returns", "require_filing_provenance", "share_splits",
              "max_terminal_share", "max_nonpositive_fcf_streak", "min_positive_fcf_years",
-             "min_fcf_improvement_years"}
+             "min_fcf_improvement_years", "max_fcf_decline_streak"}
 
 
 def evaluate(document, payload):

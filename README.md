@@ -686,3 +686,12 @@ le motif `FCF_IMPROVEMENT_YEARS_BELOW_THRESHOLD` ; elle s'applique également au
 scénarios DCF. Sans score disponible, la décision reste indéterminée. L'omission
 de l'option conserve les décisions existantes. Ces comparaisons historiques ne
 prévoient pas les flux futurs et restent non certifiées et réservées à la recherche.
+
+Le bloc `resilience` indique aussi `longest_fcf_decline_streak`, le nombre
+maximal de baisses strictes consécutives entre les cinq FCF annuels ; une valeur
+égale interrompt la séquence. Le filtre facultatif `max_fcf_decline_streak`
+accepte un entier de 0 à 4, seuil inclus, dans `screen_backtest` et le JSON CLI.
+Son dépassement fournit le motif `FCF_DECLINE_STREAK_ABOVE_THRESHOLD` et rejette
+également les scénarios DCF. Sans historique suffisant, la décision reste
+indéterminée. Cette mesure descriptive ne modifie pas le score et reste réservée
+à la recherche.
