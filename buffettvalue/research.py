@@ -83,7 +83,7 @@ def backtest(document, prices, *, growth, discount, terminal_growth, years, net_
              max_fcf_age_days=550, max_shares_age_days=550,
              net_debt_history=None, max_net_debt_age_days=None, net_debt_source=None,
              assumptions_history=None, max_assumptions_age_days=None, dcf_scenarios=None,
-             sec_filing_lag_days=1, fcf_basis="latest"):
+             sec_filing_lag_days=1, fcf_basis="latest", share_splits=None):
     """Value each USD observation using filings available before that date.
 
     Adjacent price returns are descriptive only: no portfolio, trades, or claim
@@ -161,6 +161,24 @@ def backtest(document, prices, *, growth, discount, terminal_growth, years, net_
             except (KeyError, TypeError, OverflowError) as exc:
                 raise ValueError("invalid net debt observation") from exc
     debt_dates = [item[0] for item in debt_rows] if debt_rows is not None else None
+    splits = None
+    if share_splits is not None:
+        if not isinstance(share_splits, list):
+            raise ValueError("share_splits must be a list")
+        splits = []
+        for row in share_splits:
+            try:
+                if not isinstance(row, dict) or set(row) != {"effective_date", "ratio"}:
+                    raise ValueError("invalid share split")
+                effective = date.fromisoformat(row["effective_date"])
+                ratio = row["ratio"]
+                if (isinstance(ratio, bool) or not isinstance(ratio, (int, float))
+                        or not isfinite(ratio) or ratio <= 0
+                        or (splits and effective <= splits[-1][0])):
+                    raise ValueError("invalid share split")
+                splits.append((effective, ratio))
+            except (TypeError, OverflowError) as exc:
+                raise ValueError("invalid share split") from exc
     parsed = _parse_prices(prices)
     observations = []
     for index, (day, price) in enumerate(parsed):
@@ -216,7 +234,22 @@ def backtest(document, prices, *, growth, discount, terminal_growth, years, net_
                           if assumption_rows is not None and position_assumptions >= 0 else None)
         assumptions_stale = (assumption_age is not None and max_assumptions_age_days is not None
                              and assumption_age > max_assumptions_age_days)
+        adjusted_shares = shares["value"] if shares is not None else None
+        applied_splits = []
+        shares_out_of_range = False
+        if splits is not None and adjusted_shares is not None:
+            shares_date = date.fromisoformat(shares["end"])
+            for effective, ratio in splits:
+                if shares_date < effective <= day:
+                    adjusted_shares *= ratio
+                    applied_splits.append({"effective_date": effective.isoformat(), "ratio": ratio})
+                    if not isfinite(adjusted_shares) or adjusted_shares <= 0:
+                        shares_out_of_range = True
+                        adjusted_shares = None
+                        break
         blockers = []
+        if shares_out_of_range:
+            blockers.append("ADJUSTED_SHARES_OUT_OF_RANGE")
         if fcf_status != "FRESH":
             blockers.append("FCF_" + fcf_status)
         if fcf_basis == "five_year_average" and fcf_status == "FRESH" and basis_value is None:
@@ -233,10 +266,10 @@ def backtest(document, prices, *, growth, discount, terminal_growth, years, net_
             blockers.append("NET_DEBT_MISSING")
         elif debt_stale:
             blockers.append("NET_DEBT_STALE")
-        if assumptions is not None and not assumptions_stale and not debt_stale and basis_value is not None and fcf_status == "FRESH" and shares_status == "FRESH" and debt is not None:
+        if assumptions is not None and not assumptions_stale and not debt_stale and basis_value is not None and fcf_status == "FRESH" and shares_status == "FRESH" and adjusted_shares is not None and debt is not None:
             try:
                 valuation = dcf(basis_value, *assumptions, debt,
-                                fundamentals["shares"]["value"], price)
+                                adjusted_shares, price)
             except ValueError as exc:
                 if str(exc) != "DCF calculation out of range":
                     raise
@@ -251,6 +284,12 @@ def backtest(document, prices, *, growth, discount, terminal_growth, years, net_
                              "freshness": {"fcf_status": fcf_status, "fcf_age_days": fcf_age,
                                            "shares_status": shares_status, "shares_age_days": shares_age},
                              "next_price_return": next_return})
+        if splits is not None:
+            observations[-1]["share_adjustment"] = {
+                "reported_shares": shares["value"] if shares is not None else None,
+                "adjusted_shares": adjusted_shares, "applied_splits": applied_splits,
+                "status": "OUT_OF_RANGE" if shares_out_of_range else
+                          "AVAILABLE" if adjusted_shares is not None else "MISSING"}
         if fcf_basis == "five_year_average":
             observations[-1]["fcf_basis"] = {"method": fcf_basis, "value_usd": basis_value,
                                               "period_ends": basis_periods}
@@ -260,7 +299,7 @@ def backtest(document, prices, *, growth, discount, terminal_growth, years, net_
             try:
                 observations[-1]["implied_growth"] = implied_growth(
                     basis_value, assumptions[1], assumptions[2],
-                    assumptions[3], debt, shares["value"], price)
+                    assumptions[3], debt, adjusted_shares, price)
             except ValueError as exc:
                 if str(exc) != "DCF calculation out of range":
                     raise
@@ -279,7 +318,7 @@ def backtest(document, prices, *, growth, discount, terminal_growth, years, net_
                 if inputs_available:
                     try:
                         scenario_dcf = dcf(basis_value, *values,
-                                           debt, shares["value"], price)
+                                           debt, adjusted_shares, price)
                     except ValueError as exc:
                         if str(exc) != "DCF calculation out of range":
                             raise
@@ -318,7 +357,7 @@ def screen_backtest(document, prices, *, growth, discount, terminal_growth, year
                     dcf_scenarios=None, evaluation_start=None, evaluation_end=None,
                     sec_filing_lag_days=1, fcf_basis="latest", cash_distributions=None,
                     one_way_cost_bps=None, observed_drawdown=False,
-                    annualized_returns=False, require_filing_provenance=False):
+                    annualized_returns=False, require_filing_provenance=False, share_splits=None):
     """Evaluate a fixed screen against the next observed price interval.
 
     This is a sequence of hypothetical, independent observations, not a
@@ -405,7 +444,7 @@ def screen_backtest(document, prices, *, growth, discount, terminal_growth, year
                       net_debt_source=net_debt_source, assumptions_history=assumptions_history,
                       max_assumptions_age_days=max_assumptions_age_days,
                       dcf_scenarios=dcf_scenarios, sec_filing_lag_days=sec_filing_lag_days,
-                      fcf_basis=fcf_basis)
+                      fcf_basis=fcf_basis, share_splits=share_splits)
     if evaluation_start is not None or evaluation_end is not None:
         result["evaluation_window"] = {"start": start.isoformat() if start else None,
                                        "end": end.isoformat() if end else None}

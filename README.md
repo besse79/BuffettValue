@@ -564,3 +564,25 @@ courts ; elle ne prédit pas un rendement annuel. Les intervalles peuvent se
 chevaucher et les prix sont non certifiés ; distributions, coûts et fiscalité ne
 sont pas inclus. Ce diagnostic reste réservé à la recherche et ne représente pas
 une performance investissable.
+
+### Fractionnements d'actions déclarés localement
+
+L'option `share_splits` de `backtest`, `screen_backtest` et du JSON CLI accepte
+une liste chronologique stricte, par exemple `[{"effective_date":"2026-03-02",
+"ratio":2}]`. Le ratio représente le nombre de nouvelles actions pour une
+ancienne ; un regroupement utilise un ratio inférieur à 1. À chaque date de prix,
+les événements postérieurs à la date de référence des actions SEC et effectifs au
+plus tard ce jour multiplient le nombre d'actions utilisé par le DCF principal,
+les scénarios et la croissance implicite. Les événements futurs ne sont pas utilisés.
+`share_adjustment` expose les actions déclarées, les événements appliqués et le
+nombre ajusté ; le fait SEC original reste inchangé. Un résultat numérique hors
+plage suspend la valorisation et le filtre. L'omission conserve le comportement
+antérieur ; une liste vide indique qu'aucun événement n'a été fourni.
+
+Cette liste locale n'est ni vérifiée ni garantie complète. Elle suppose que le
+nombre d'actions SEC correspond à sa date de référence et n'a pas déjà été ajusté
+pour un événement ultérieur. Les prix et distributions fournis doivent être
+compatibles avec les unités d'actions utilisées : cette option ne les ajuste pas
+et ne corrige pas les rendements traversant un fractionnement. Elle ne modélise
+pas les émissions, rachats ou autres changements du nombre d'actions. Les résultats
+restent non certifiés et réservés à la recherche.
