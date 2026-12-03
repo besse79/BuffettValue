@@ -114,6 +114,13 @@ DCF. Un dépassement apparaît dans `screen_reasons` sous
 décision indéterminée. Sans cette option, les décisions sont inchangées. Ce
 filtre descriptif ne certifie pas les données ni les performances.
 
+L'option `min_positive_fcf_years` exige un nombre minimal d'exercices à FCF
+strictement positif parmi les cinq exercices du score (entier de 0 à 5, seuil
+inclus). Elle s'applique au filtre principal et aux scénarios DCF ; un échec
+apparaît sous `FCF_POSITIVE_YEARS_BELOW_THRESHOLD`. Si le score est indisponible,
+la décision reste indéterminée. Ce seuil est indépendant du point de croissance
+du score et reste réservé à la recherche.
+
 ### Ligne de commande de recherche hors ligne
 
 Le même filtre est accessible sans réseau ni base de données :
