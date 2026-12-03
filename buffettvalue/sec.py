@@ -180,6 +180,8 @@ def _shares(document, as_of):
     # ordered, even when they happen to report identical values. Preserve
     # ambiguity rather than silently choosing a filing or an older count.
     if (len(values) != 1 or None in values or next(iter(values)) <= 0
+            or any(row.get("form") is not None and row["form"] not in
+                   ("10-K", "10-K/A", "10-Q", "10-Q/A") for row in latest_rows)
             or len(accessions) > 1
             or any("start" in row or (row.get("accn") is not None and
                    (not isinstance(row["accn"], str) or not row["accn"].strip()))
