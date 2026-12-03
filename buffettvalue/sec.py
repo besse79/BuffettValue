@@ -65,6 +65,11 @@ def net_debt(document, as_of):
         extra = [(row, filed) for row, filed, day in
                  extras[tag] if day == end]
         if not extra:
+            # A previously disclosed obligation cannot be assumed to have
+            # disappeared merely because the newer balance omits its tag.
+            if any(day < end for _, _, day in extras[tag]):
+                return {"status": "UNRESOLVED", "period_end": end.isoformat(),
+                        "reason": "UNMODELED_DEBT_COMPONENT", "component": tag}
             continue
         latest = max(filed for _, filed in extra)
         latest_rows = [row for row, filed in extra if filed == latest]

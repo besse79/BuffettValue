@@ -280,7 +280,11 @@ La même règle s'applique aux agrégats `DebtCurrent`, `LongTermDebt`,
 `LongTermDebtAndCapitalLeaseObligations` : leur périmètre peut recouper les
 composantes de la formule et ne peut pas être déduit automatiquement.
 Un bilan plus récent contenant uniquement une telle composante suspend aussi le
-calcul. L'absence de ces tags ne prouve pas l'absence d'autres dettes.
+calcul. Si un tag de dette non modélisée a déjà été publié pour un bilan
+antérieur, son omission du bilan retenu suspend également le calcul, même si sa
+dernière valeur était nulle ; une valeur nulle dans le même dépôt que les trois
+composantes permet de reprendre le calcul. L'absence de ces tags ne prouve pas
+l'absence d'autres dettes.
 Les dépôts du jour du prix sont exclus. L'option est incompatible avec
 `net_debt_history` ; `net_debt_usd` reste requis pour compatibilité mais n'est
 pas utilisé dans ce mode. `max_net_debt_age_days`, si fourni, mesure l'âge depuis

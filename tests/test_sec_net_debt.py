@@ -14,6 +14,41 @@ def add_balance(doc, values=(30, 80, 20), filed='2026-02-15', end='2025-12-31', 
 
 
 class SecNetDebtTests(unittest.TestCase):
+    def test_previously_reported_obligation_cannot_disappear_from_new_balance(self):
+        doc, payload = inputs()
+        add_balance(doc)
+        tag = UNMODELED_DEBT_TAGS[0]
+        rows = [dict(val=15, filed='2026-02-15', end='2025-12-31',
+                     form='10-K', accn='a'),
+                dict(val=0, filed='2027-03-01', end='2026-12-31',
+                     form='10-K/A', accn='c')]
+        doc['facts']['us-gaap'][tag] = {'units': {'USD': rows}}
+        add_balance(doc, filed='2027-02-15', end='2026-12-31', accn='b')
+        add_balance(doc, filed='2027-03-01', end='2026-12-31', accn='c')
+        payload.update(net_debt_source='SEC', max_fcf_age_days=1000,
+                       max_shares_age_days=1000, prices=[
+                           dict(date=day, price=10, currency='USD') for day in
+                           ('2027-02-16', '2027-03-01', '2027-03-02')])
+        result = evaluate(doc, payload)
+        for observation in result['observations'][:2]:
+            self.assertEqual(observation['net_debt']['component'], tag)
+            self.assertIn('NET_DEBT_UNRESOLVED', observation['dcf_blockers'])
+            self.assertIsNotNone(observation['quality']['score'])
+            self.assertIsNone(observation['dcf'])
+            self.assertIsNone(observation['screen_selected'])
+        self.assertEqual(result['observations'][2]['net_debt']['value_usd'], 90)
+        self.assertIsNotNone(result['observations'][2]['dcf'])
+        self.assertFalse(result['paper_eligible'])
+        self.assertFalse(result['point_in_time_verified'])
+
+    def test_prior_zero_is_not_assumed_for_later_balance(self):
+        doc = document()
+        add_balance(doc, filed='2027-02-15', end='2026-12-31', accn='b')
+        tag = UNMODELED_DEBT_TAGS[0]
+        doc['facts']['us-gaap'][tag] = {'units': {'USD': [dict(
+            val=0, filed='2026-02-15', end='2025-12-31', form='10-K', accn='a')]}}
+        self.assertEqual(net_debt(doc, '2027-02-15')['component'], tag)
+
     def test_aggregate_debt_tags_block_valuation_until_same_filing_zero(self):
         tags = ('DebtCurrent', 'LongTermDebt',
                 'LongTermDebtAndFinanceLeaseObligationsCurrent',
