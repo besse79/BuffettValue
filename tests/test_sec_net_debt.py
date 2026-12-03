@@ -3,6 +3,7 @@ import unittest
 from buffettvalue.sec import NET_DEBT_TAGS, UNMODELED_DEBT_TAGS, net_debt
 from test_research_cli import inputs
 from buffettvalue.research import backtest, screen_backtest
+from buffettvalue.research_cli import evaluate
 from test_sec import document
 
 
@@ -13,6 +14,33 @@ def add_balance(doc, values=(30, 80, 20), filed='2026-02-15', end='2025-12-31', 
 
 
 class SecNetDebtTests(unittest.TestCase):
+    def test_bridge_evidence_tracks_filings_through_research_cli(self):
+        doc, payload = inputs()
+        add_balance(doc, (30, 80, 150))
+        tag = UNMODELED_DEBT_TAGS[0]
+        doc['facts']['us-gaap'][tag] = {'units': {'USD': [dict(
+            val=0, filed='2026-02-15', end='2025-12-31', form='10-K', accn='a')]}}
+        add_balance(doc, (40, 100, 20), filed='2026-04-01', accn='b')
+        doc['facts']['us-gaap'][tag]['units']['USD'].append(dict(
+            val=0, filed='2026-04-01', end='2025-12-31', form='10-K/A', accn='b'))
+        payload.update(net_debt_source='SEC', prices=[
+            dict(date=day, price=10, currency='USD') for day in
+            ('2026-03-01', '2026-04-01', '2026-04-02')])
+        result = evaluate(doc, payload)
+        before, same_day, after = result['observations']
+        for observation, expected, accession in ((before, (30, 80, 150), 'a'),
+                                                  (same_day, (30, 80, 150), 'a'),
+                                                  (after, (40, 100, 20), 'b')):
+            debt = observation['net_debt']
+            self.assertEqual(debt['components_usd'], dict(zip(NET_DEBT_TAGS, expected)))
+            self.assertEqual(debt['reported_zero_unmodeled_components'], [tag])
+            self.assertEqual(debt['accession'], accession)
+            self.assertEqual(debt['value_usd'], expected[0] + expected[1] - expected[2])
+            self.assertAlmostEqual(observation['dcf']['equity_value'],
+                                   observation['dcf']['enterprise_value'] - debt['value_usd'])
+        self.assertTrue(result['research_only'])
+        self.assertFalse(result['paper_eligible'])
+
     def test_filing_cutoff_and_net_cash(self):
         doc = document()
         add_balance(doc, (30, 80, 150))

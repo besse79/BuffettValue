@@ -261,6 +261,14 @@ les équivalents de trésorerie ou variantes de tags ; l'absence d'un tag ne sig
 pas une valeur nulle. Elle ne certifie ni l'exhaustivité ni la disponibilité
 historique des données et reste strictement réservée à la recherche.
 
+Lorsque le calcul est disponible, `components_usd` expose les trois montants
+retenus par tag et `reported_zero_unmodeled_components` les tags supplémentaires
+effectivement déclarés à zéro dans le même dépôt. Les tags absents de cette liste
+ne sont pas supposés nuls. Ces éléments, avec la date et le numéro de dépôt,
+permettent de rapprocher la dette nette du pont entre valeur d'entreprise et valeur
+des actions dans le DCF. Ils restent visibles si la dette devient périmée ; aucune
+preuve de rapprochement n'est émise pour une dette non résolue.
+
 La section `screen.rejected` décrit aussi les observations pour lesquelles le filtre
 renvoie explicitement `false` : nombre d'intervalles avec rendement, nombre sans
 rendement et moyenne des rendements. Elle utilise les mêmes dates de rendement

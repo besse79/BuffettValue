@@ -57,6 +57,7 @@ def net_debt(document, as_of):
     # bridge: taxonomy definitions and company presentation may overlap. Only
     # a well-formed zero in the same filing can establish that a reported
     # component does not affect this particular bridge.
+    zero_components = []
     for tag in UNMODELED_DEBT_TAGS:
         extra = [(row, filed) for row, filed, day in
                  extras[tag] if day == end]
@@ -69,12 +70,15 @@ def net_debt(document, as_of):
                     row.get("accn") not in common for row in latest_rows)):
             return {"status": "UNRESOLVED", "period_end": end.isoformat(),
                     "reason": "UNMODELED_DEBT_COMPONENT", "component": tag}
+        zero_components.append(tag)
     value = chosen[0][0] + chosen[1][0] - chosen[2][0]
     if not isfinite(value):
         return {"status": "UNRESOLVED", "period_end": end.isoformat()}
     return {"status": "AVAILABLE", "value_usd": value, "period_end": end.isoformat(),
             "filed": max(item[1] for item in chosen).isoformat(),
-            "accession": sorted(common)[0]}
+            "accession": sorted(common)[0],
+            "components_usd": {tag: item[0] for tag, item in zip(NET_DEBT_TAGS, chosen)},
+            "reported_zero_unmodeled_components": zero_components}
 
 def _facts(document, taxonomy, tag, unit, as_of, forms=None):
     try:
