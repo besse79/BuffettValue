@@ -180,6 +180,15 @@ Une liste vide est admise et indique une absence de couverture. Les données et 
 comparabilité de l'indice ne sont pas vérifiées ; les résultats restent des
 observations de recherche, sans dividendes, frais ni stratégie investissable.
 
+Les comparaisons au benchmark des intervalles sélectionnés, rejetés et
+sélectionnés sans chevauchement exposent également les distributions des
+rendements de l'action, de l'indice et de leur différence. Elles portent toutes
+sur les mêmes intervalles appariés que les moyennes ; les nombres positifs,
+nuls et négatifs de la distribution de différence indiquent respectivement les
+surperformances, égalités et sous-performances observées. Les intervalles sans
+indice sont exclus, et un échantillon vide produit des bornes et une médiane
+`null`. Ces écarts de prix descriptifs ne corrigent pas les biais d'échantillon.
+
 Un nombre d’actions le plus récent nul, négatif ou contradictoire est signalé
 `UNRESOLVED` : aucun ancien nombre ne le remplace silencieusement. Le DCF et
 la décision du filtre restent suspendus jusqu’à une correction utilisable. La

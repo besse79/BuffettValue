@@ -59,6 +59,14 @@ def _return_distribution(returns):
             "positive": sum(value > 0 for value in ordered)}
 
 
+def _paired_benchmark_distributions(matched):
+    """Describe only intervals with both asset and benchmark endpoints."""
+    return {name: _return_distribution([row[index] for row in matched])
+            for index, name in enumerate(("asset_return_distribution",
+                                          "benchmark_return_distribution",
+                                          "excess_return_distribution"))}
+
+
 def _parse_prices(prices):
     if not isinstance(prices, list) or len(prices) < 2:
         raise ValueError("at least two price observations required")
@@ -752,6 +760,7 @@ def screen_backtest(document, prices, *, growth, discount, terminal_growth, year
             "intervals_without_benchmark": rejected_unmatched,
             "mean_asset_return": means[0], "mean_benchmark_return": means[1],
             "mean_excess_return": means[2],
+            **_paired_benchmark_distributions(rejected_matched),
         }
     count_non_overlapping = len(non_overlapping_returns)
     non_overlapping_mean = (sum(value / count_non_overlapping for value in non_overlapping_returns)
@@ -775,6 +784,7 @@ def screen_backtest(document, prices, *, growth, discount, terminal_growth, year
             "selected_intervals_without_benchmark": count_non_overlapping - matched_count,
             "mean_asset_return": means[0], "mean_benchmark_return": means[1],
             "mean_excess_return": means[2],
+            **_paired_benchmark_distributions(non_overlapping_matched),
         }
     if forward_days is not None:
         result["screen"].update(forward_days=forward_days,
@@ -792,6 +802,7 @@ def screen_backtest(document, prices, *, growth, discount, terminal_growth, year
             "selected_intervals_without_benchmark": unmatched_benchmark,
             "mean_asset_return": means[0], "mean_benchmark_return": means[1],
             "mean_excess_return": means[2],
+            **_paired_benchmark_distributions(matched_returns),
         }
     if distributions is not None:
         def distribution_summary(values):
