@@ -165,9 +165,13 @@ def _shares(document, as_of):
     row, filed, end = max(rows, key=lambda r: (r[2], r[1]))
     latest_rows = [r[0] for r in rows if (r[2], r[1]) == (end, filed)]
     values = {_numeric_value(row) for row in latest_rows}
-    # Shares outstanding is an instant fact. Preserve malformed latest facts
-    # as unresolved rather than silently reverting to an older share count.
+    accessions = {row.get("accn") for row in latest_rows
+                  if isinstance(row.get("accn"), str) and row["accn"].strip()}
+    # Shares outstanding is an instant fact. Same-day filings cannot be
+    # ordered, even when they happen to report identical values. Preserve
+    # ambiguity rather than silently choosing a filing or an older count.
     if (len(values) != 1 or None in values or next(iter(values)) <= 0
+            or len(accessions) > 1
             or any("start" in row or (row.get("accn") is not None and
                    (not isinstance(row["accn"], str) or not row["accn"].strip()))
                    for row in latest_rows)):

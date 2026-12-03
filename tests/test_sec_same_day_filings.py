@@ -7,6 +7,43 @@ from test_sec import document
 
 
 class SameDayFilingsTests(unittest.TestCase):
+    def test_same_day_shares_filings_block_dcf_until_later_revision(self):
+        doc, payload = inputs()
+        rows = doc['facts']['dei']['EntityCommonStockSharesOutstanding']['units']['shares']
+        latest = max(rows, key=lambda row: row['end'])
+        for filed, accn in (('2026-03-02', 'a'), ('2026-03-02', 'b'),
+                            ('2026-04-01', 'c')):
+            rows.append(dict(latest, filed=filed, accn=accn))
+        payload['prices'] = [dict(date=day, price=10, currency='USD') for day in
+                             ('2026-03-02', '2026-03-03', '2026-04-02')]
+        before, ambiguous, recovered = evaluate(doc, payload)['observations']
+        self.assertIsNotNone(before['dcf'])
+        self.assertEqual(ambiguous['freshness']['shares_status'], 'UNRESOLVED')
+        self.assertIsNotNone(ambiguous['quality']['score'])
+        self.assertIn('SHARES_UNRESOLVED', ambiguous['dcf_blockers'])
+        self.assertIsNone(ambiguous['dcf'])
+        self.assertIsNone(ambiguous['screen_selected'])
+        self.assertEqual(recovered['shares']['accessions'], ['c'])
+        self.assertIsNotNone(recovered['dcf'])
+
+    def test_share_duplicates_in_one_filing_remain_usable(self):
+        doc, _ = inputs()
+        rows = doc['facts']['dei']['EntityCommonStockSharesOutstanding']['units']['shares']
+        latest = max(rows, key=lambda row: row['end'])
+        rows.extend([dict(latest, filed='2026-03-02', accn='a')] * 2)
+        result = summarize(doc, '2026-03-02')
+        self.assertEqual(result['shares_status'], 'AVAILABLE')
+        self.assertEqual(result['shares']['accessions'], ['a'])
+
+    def test_same_day_share_ambiguity_across_taxonomies(self):
+        doc, _ = inputs()
+        rows = doc['facts']['dei']['EntityCommonStockSharesOutstanding']['units']['shares']
+        latest = max(rows, key=lambda row: row['end'])
+        rows.append(dict(latest, filed='2026-03-02', accn='a'))
+        doc['facts']['us-gaap']['CommonStockSharesOutstanding'] = {
+            'units': {'shares': [dict(latest, filed='2026-03-02', accn='b')]}}
+        self.assertEqual(summarize(doc, '2026-03-02')['shares_status'], 'UNRESOLVED')
+
     def test_complete_same_day_fcf_filings_block_screen_until_resolved(self):
         doc, payload = inputs()
         for tag in ('NetCashProvidedByUsedInOperatingActivities',

@@ -126,6 +126,11 @@ comporte aussi un numéro de dépôt : dans ce cas, un numéro commun est néces
 Lorsque plusieurs dépôts distincts à la même date contiennent chacun les deux
 faits, même avec des valeurs identiques, leur ordre est inconnu : l'exercice est
 non résolu jusqu'à une révision ultérieure permettant d'identifier un seul dépôt.
+La même règle s'applique au nombre d'actions pour une date de référence donnée,
+y compris lorsque les faits proviennent des taxonomies DEI et US-GAAP : des
+dépôts distincts le même jour rendent les actions non résolues, même si les
+valeurs concordent. Le DCF et la sélection sont suspendus ; le score FCF reste
+disponible. Une révision ultérieure unique peut rétablir le DCF.
 
 Un investissement négatif dans le fait le plus récent, ou un FCF dont le calcul
 dépasse la plage numérique, rend l'exercice non résolu. Une valeur antérieure ne
