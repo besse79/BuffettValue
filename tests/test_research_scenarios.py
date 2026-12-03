@@ -43,6 +43,25 @@ class ScenarioTests(unittest.TestCase):
             result = evaluate(self.doc, {**self.payload, **extra, 'dcf_scenarios': self.scenarios})
             self.assertTrue(all(s['dcf'] is None for row in result['observations']
                                 for s in row['dcf_scenarios']))
+            for row in result['observations']:
+                summary = row['dcf_scenario_range']
+                self.assertEqual((summary['available'], summary['blocked'], summary['out_of_range']), (0, 2, 0))
+                self.assertIsNone(summary['minimum_per_share'])
+                self.assertEqual(summary['maximum_scenarios'], [])
+
+    def test_scenario_range_tracks_ties_and_excludes_numeric_failures(self):
+        scenarios = [self.scenarios[0], dict(self.scenarios[0], name='same'),
+                     dict(name='extreme', growth=10 ** 30.7, discount=.1,
+                          terminal_growth=.02, years=10)]
+        result = evaluate(self.doc, {**self.payload, 'dcf_scenarios': scenarios})
+        row = result['observations'][1]
+        summary = row['dcf_scenario_range']
+        self.assertEqual((summary['available'], summary['blocked'], summary['out_of_range']), (2, 0, 1))
+        self.assertEqual(summary['minimum_per_share'], row['dcf_scenarios'][0]['dcf']['intrinsic_per_share'])
+        self.assertEqual(summary['maximum_per_share'], summary['minimum_per_share'])
+        self.assertEqual(summary['minimum_scenarios'], ['cautious', 'same'])
+        self.assertEqual(summary['maximum_scenarios'], ['cautious', 'same'])
+        self.assertEqual(row['dcf_scenarios'][2]['status'], 'OUT_OF_RANGE')
 
     def test_validate_even_when_no_fundamentals(self):
         for invalid in ([], self.scenarios * 11, [self.scenarios[0]] * 2,

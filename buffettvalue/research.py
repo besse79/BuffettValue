@@ -348,6 +348,21 @@ def backtest(document, prices, *, growth, discount, terminal_growth, years, net_
                     "discount": values[1], "terminal_growth": values[2],
                     "years": values[3], "dcf": scenario_dcf, "status": status})
             observations[-1]["dcf_scenarios"] = scenario_results
+            available = [item for item in scenario_results if item["status"] == "AVAILABLE"]
+            values = [item["dcf"]["intrinsic_per_share"] for item in available]
+            minimum = min(values) if values else None
+            maximum = max(values) if values else None
+            observations[-1]["dcf_scenario_range"] = {
+                "available": len(available),
+                "blocked": sum(item["status"] == "BLOCKED" for item in scenario_results),
+                "out_of_range": sum(item["status"] == "OUT_OF_RANGE" for item in scenario_results),
+                "minimum_per_share": minimum,
+                "maximum_per_share": maximum,
+                "minimum_scenarios": [item["name"] for item in available
+                                      if item["dcf"]["intrinsic_per_share"] == minimum],
+                "maximum_scenarios": [item["name"] for item in available
+                                      if item["dcf"]["intrinsic_per_share"] == maximum],
+            }
         if assumption_rows is not None:
             observations[-1]["dcf_assumptions"] = ({"status": "STALE" if assumptions_stale else "AVAILABLE", "available_date": assumption_date,
                 "age_days": assumption_age,

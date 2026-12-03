@@ -365,6 +365,15 @@ statistiques. Ces hypothèses fixes sont appliquées rétrospectivement : leur
 existence ou disponibilité historique n'est pas vérifiée. Elles illustrent une
 sensibilité, pas une prévision, et restent réservées à la recherche.
 
+Chaque observation expose aussi `dcf_scenario_range` : les nombres de scénarios
+disponibles, bloqués et hors plage numérique, ainsi que les valeurs intrinsèques
+par action minimale et maximale parmi les seuls scénarios disponibles. Les listes
+`minimum_scenarios` et `maximum_scenarios` conservent tous les noms à égalité ;
+sans scénario disponible, les bornes sont `null` et les listes vides. Cette plage
+dépend uniquement des scénarios fournis, ne comprend pas implicitement le DCF
+principal et ne modifie pas la sélection. Elle ne représente ni une prévision ni
+un intervalle de confiance.
+
 Le filtre expose aussi `screen_selected` pour chaque scénario et un tableau
 `scenario_screens` : nombres de décisions sélectionnées, rejetées et
 indécidables, intervalles sélectionnés avec ou sans rendement et moyenne des
