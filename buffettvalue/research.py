@@ -318,7 +318,7 @@ def screen_backtest(document, prices, *, growth, discount, terminal_growth, year
                     dcf_scenarios=None, evaluation_start=None, evaluation_end=None,
                     sec_filing_lag_days=1, fcf_basis="latest", cash_distributions=None,
                     one_way_cost_bps=None, observed_drawdown=False,
-                    annualized_returns=False):
+                    annualized_returns=False, require_filing_provenance=False):
     """Evaluate a fixed screen against the next observed price interval.
 
     This is a sequence of hypothetical, independent observations, not a
@@ -330,6 +330,8 @@ def screen_backtest(document, prices, *, growth, discount, terminal_growth, year
         raise ValueError("observed_drawdown must be a boolean")
     if type(annualized_returns) is not bool:
         raise ValueError("annualized_returns must be a boolean")
+    if type(require_filing_provenance) is not bool:
+        raise ValueError("require_filing_provenance must be a boolean")
     if (isinstance(min_margin, bool) or not isinstance(min_margin, (int, float))
             or not isfinite(min_margin) or not 0 <= min_margin < 1):
         raise ValueError("min_margin must be between 0 inclusive and 1 exclusive")
@@ -432,12 +434,22 @@ def screen_backtest(document, prices, *, growth, discount, terminal_growth, year
         score = observation["quality"]["score"]
         valuation = observation["dcf"]
         margin = valuation["margin_of_safety"] if valuation else None
-        if score is None or margin is None:
+        evidence = observation["quality"].get("evidence", [])
+        missing_fcf_provenance = (require_filing_provenance and score is not None
+                                  and any(item.get("provenance_complete") is not True
+                                          for item in evidence))
+        missing_shares_provenance = (require_filing_provenance and observation["shares"] is not None
+                                     and observation["shares"].get("provenance_complete") is not True)
+        if score is None or margin is None or missing_fcf_provenance or missing_shares_provenance:
             selected = None
         else:
             selected = score >= min_quality and margin >= min_margin
         observation["screen_selected"] = selected
         reasons = []
+        if missing_fcf_provenance:
+            reasons.append("FCF_PROVENANCE_INCOMPLETE")
+        if missing_shares_provenance:
+            reasons.append("SHARES_PROVENANCE_INCOMPLETE")
         if score is None:
             reasons.append("QUALITY_" + observation["quality"]["reason"])
         elif score < min_quality:
@@ -583,6 +595,8 @@ def screen_backtest(document, prices, *, growth, discount, terminal_growth, year
                         "selected_intervals": len(eligible_returns),
                         "mean_next_price_return": average if forward_days is None else None,
                         "return_distribution": _return_distribution(eligible_returns)}
+    if require_filing_provenance:
+        result["screen"]["require_filing_provenance"] = True
     result["screen"]["coverage"] = {
         "observations": len(observations),
         "selected": sum(row["screen_selected"] is True for row in observations),
@@ -729,7 +743,9 @@ def screen_backtest(document, prices, *, growth, discount, terminal_growth, year
                 score = observation["quality"]["score"]
                 value = scenario["dcf"]
                 margin = value["margin_of_safety"] if value else None
-                selected = (None if score is None or margin is None else
+                provenance_blocked = any(reason in observation["screen_reasons"] for reason in
+                                         ("FCF_PROVENANCE_INCOMPLETE", "SHARES_PROVENANCE_INCOMPLETE"))
+                selected = (None if score is None or margin is None or provenance_blocked else
                             score >= min_quality and margin >= min_margin)
                 scenario["screen_selected"] = selected
                 decisions.append(selected)

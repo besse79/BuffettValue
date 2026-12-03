@@ -98,6 +98,14 @@ ne sont pas modélisés. Ce n'est ni un portefeuille ni une performance investis
 Les hypothèses et la dette sont fixes sur tout l'historique ; leur disponibilité
 historique n'est pas vérifiée. Résultat strictement réservé à la recherche.
 
+L'option `require_filing_provenance=True` (ou `true` dans le JSON de recherche)
+rend la décision indéterminée si l'un des cinq exercices du score ou le nombre
+d'actions retenu comporte un fait sans numéro de dépôt. Les motifs apparaissent
+dans `screen_reasons` et la même règle s'applique aux scénarios DCF. Les valeurs
+et le score restent visibles pour audit. Cette vérification de présence ne
+certifie ni les données, ni les prix, ni leur disponibilité historique ; elle
+ne vérifie pas non plus la provenance des hypothèses ou de la dette externe.
+
 ### Ligne de commande de recherche hors ligne
 
 Le même filtre est accessible sans réseau ni base de données :
