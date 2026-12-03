@@ -14,6 +14,37 @@ def add_balance(doc, values=(30, 80, 20), filed='2026-02-15', end='2025-12-31', 
 
 
 class SecNetDebtTests(unittest.TestCase):
+    def test_aggregate_debt_tags_block_valuation_until_same_filing_zero(self):
+        tags = ('DebtCurrent', 'LongTermDebt',
+                'LongTermDebtAndFinanceLeaseObligationsCurrent',
+                'LongTermDebtAndFinanceLeaseObligationsNoncurrent',
+                'LongTermDebtAndCapitalLeaseObligations')
+        for tag in tags:
+            with self.subTest(tag=tag):
+                doc, payload = inputs()
+                add_balance(doc)
+                rows = [dict(val=100, filed='2026-03-02', end='2025-12-31',
+                             form='10-K/A', accn='b'),
+                        dict(val=0, filed='2026-04-01', end='2025-12-31',
+                             form='10-K/A', accn='c')]
+                doc['facts']['us-gaap'][tag] = {'units': {'USD': rows}}
+                add_balance(doc, filed='2026-04-01', accn='c')
+                payload.update(net_debt_source='SEC', dcf_scenarios=[dict(
+                    name='base', growth=.03, discount=.1, terminal_growth=.02, years=10)],
+                    prices=[dict(date=day, price=10, currency='USD') for day in
+                            ('2026-03-02', '2026-03-03', '2026-04-02')])
+                result = evaluate(doc, payload)
+                before, blocked, corrected = result['observations']
+                self.assertIsNotNone(before['dcf'])
+                self.assertEqual(blocked['net_debt']['component'], tag)
+                self.assertIsNotNone(blocked['quality']['score'])
+                self.assertIsNone(blocked['dcf'])
+                self.assertIsNone(blocked['screen_selected'])
+                self.assertEqual(blocked['dcf_scenarios'][0]['status'], 'BLOCKED')
+                self.assertIsNotNone(corrected['dcf'])
+                self.assertFalse(result['paper_eligible'])
+                self.assertFalse(result['point_in_time_verified'])
+
     def test_unsupported_debt_facts_cannot_be_ignored_on_same_day_or_new_period(self):
         for changes in (dict(filed='2026-02-15', end='2025-12-31'),
                         dict(filed='2027-02-15', end='2026-12-31')):

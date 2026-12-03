@@ -10,7 +10,11 @@ NET_DEBT_TAGS = ("LongTermDebtCurrent", "LongTermDebtNoncurrent",
 # These obligations are not included in the three-fact bridge. Their
 # relationship to reported long-term debt cannot be inferred safely.
 UNMODELED_DEBT_TAGS = ("ShortTermBorrowings", "ShortTermDebtCurrent",
-                       "FinanceLeaseLiabilityCurrent", "FinanceLeaseLiabilityNoncurrent")
+                       "FinanceLeaseLiabilityCurrent", "FinanceLeaseLiabilityNoncurrent",
+                       "DebtCurrent", "LongTermDebt",
+                       "LongTermDebtAndFinanceLeaseObligationsCurrent",
+                       "LongTermDebtAndFinanceLeaseObligationsNoncurrent",
+                       "LongTermDebtAndCapitalLeaseObligations")
 
 def net_debt(document, as_of):
     """Conservative net debt from three explicit, same-filing balance sheet facts."""

@@ -259,6 +259,11 @@ sous les tags `ShortTermBorrowings`, `ShortTermDebtCurrent`,
 suspendu sauf si les valeurs les plus récentes sont nulles et rattachées au même
 dépôt. Leur addition pourrait compter deux fois une dette déjà incluse. Le champ
 `reason` indique `UNMODELED_DEBT_COMPONENT` et `component` nomme le tag concerné.
+La même règle s'applique aux agrégats `DebtCurrent`, `LongTermDebt`,
+`LongTermDebtAndFinanceLeaseObligationsCurrent`,
+`LongTermDebtAndFinanceLeaseObligationsNoncurrent` et
+`LongTermDebtAndCapitalLeaseObligations` : leur périmètre peut recouper les
+composantes de la formule et ne peut pas être déduit automatiquement.
 Un bilan plus récent contenant uniquement une telle composante suspend aussi le
 calcul. L'absence de ces tags ne prouve pas l'absence d'autres dettes.
 Les dépôts du jour du prix sont exclus. L'option est incompatible avec
