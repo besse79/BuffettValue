@@ -86,3 +86,34 @@ def implied_growth(free_cash_flow, discount, terminal_growth, years, net_debt,
         if str(exc) != 'DCF calculation out of range':
             raise
         return dict(result, status='OUT_OF_RANGE')
+
+
+def sensitivity(free_cash_flow, growth, discount, terminal_growth, years,
+                net_debt, shares, price, *, growth_rates, discount_rates):
+    """Evaluate a bounded growth/discount grid with all other inputs fixed."""
+    dcf(free_cash_flow, growth, discount, terminal_growth, years, net_debt, shares, price)
+    for rates in (growth_rates, discount_rates):
+        if (not isinstance(rates, list) or not 1 <= len(rates) <= 10
+                or any(type(rate) not in (int, float) or not isfinite(rate) for rate in rates)
+                or any(a >= b for a, b in zip(rates, rates[1:]))):
+            raise ValueError('sensitivity rates must be finite, strictly increasing lists of 1 to 10 numbers')
+    rows = []
+    for forecast_growth in growth_rates:
+        cells = []
+        for rate in discount_rates:
+            if forecast_growth <= -1 or rate <= -1 or rate <= terminal_growth:
+                cells.append({'status': 'INVALID_ASSUMPTIONS'})
+                continue
+            try:
+                value = dcf(free_cash_flow, forecast_growth, rate, terminal_growth,
+                            years, net_debt, shares, price)
+            except ValueError as exc:
+                if str(exc) != 'DCF calculation out of range':
+                    raise
+                cells.append({'status': 'OUT_OF_RANGE'})
+                continue
+            cells.append({'status': 'AVAILABLE',
+                          'intrinsic_per_share': value['intrinsic_per_share'],
+                          'margin_of_safety': value['margin_of_safety']})
+        rows.append({'growth': forecast_growth, 'cells': cells})
+    return {'discount_rates': discount_rates, 'rows': rows, 'research_only': True}

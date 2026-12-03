@@ -17,6 +17,15 @@ python3 -m buffettvalue --input examples/dcf-example.json
 python3 -m unittest discover -s tests -v
 ```
 
+Le JSON DCF accepte un objet optionnel `sensitivity`, par exemple
+`"sensitivity": {"growth_rates": [0.03, 0.05, 0.07], "discount_rates": [0.08, 0.10, 0.12]}`.
+Chaque liste contient de 1 à 10 nombres finis strictement croissants. Les lignes
+correspondent aux croissances et les cellules aux taux d'actualisation dans
+l'ordre fourni ; les autres hypothèses restent fixes. Chaque cellule indique sa
+valeur intrinsèque et sa marge, ou `INVALID_ASSUMPTIONS` / `OUT_OF_RANGE` si le
+calcul est impossible. Cette analyse locale de sensibilité ne certifie pas les
+entrées et ne constitue pas un signal de transaction.
+
 **Limites bloquantes pour la V1 complète :** chiffres manuels non datés et non certifiés ; ingestion SEC et analyse historique limitées ; pas de suivi de portefeuille ni d'ordres PAPER. L'interface ne donne aucun signal d'achat automatisé.
 
 ## Import d'un fichier SEC Company Facts
