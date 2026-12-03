@@ -12,7 +12,10 @@ def quality_score(annual_fcf):
     rows = annual_fcf[-5:]
     if len(rows) != 5:
         return {"score": None, "reason": "INSUFFICIENT_HISTORY"}
-    ends = [date.fromisoformat(row["period_end"]) for row in rows]
+    try:
+        ends = [date.fromisoformat(row["period_end"]) for row in rows]
+    except (KeyError, TypeError, ValueError):
+        return {"score": None, "reason": "NONCONSECUTIVE_HISTORY"}
     if any(not 330 <= (b - a).days <= 400 for a, b in zip(ends, ends[1:])):
         return {"score": None, "reason": "NONCONSECUTIVE_HISTORY"}
     # End dates alone cannot establish continuity: a shortened fiscal period
@@ -24,8 +27,20 @@ def quality_score(annual_fcf):
     if (any(not 330 <= (end - start).days <= 380 for start, end in zip(starts, ends))
             or any((start - end).days != 1 for end, start in zip(ends, starts[1:]))):
         return {"score": None, "reason": "NONCONSECUTIVE_HISTORY"}
-    values = [row["free_cash_flow_usd"] for row in rows]
+    try:
+        values = [row["free_cash_flow_usd"] for row in rows]
+        if any(isinstance(value, bool) or not isinstance(value, (int, float))
+               or not isfinite(value) for value in values):
+            return {"score": None, "reason": "INVALID_FCF"}
+    except (KeyError, TypeError, OverflowError):
+        return {"score": None, "reason": "INVALID_FCF"}
     positive = sum(value > 0 for value in values)
+    # Summing scaled terms avoids overflow for large, finite observations.
+    mean_fcf = sum(value / 5 for value in values)
+    longest_nonpositive_streak = streak = 0
+    for value in values:
+        streak = streak + 1 if value <= 0 else 0
+        longest_nonpositive_streak = max(longest_nonpositive_streak, streak)
     # Five points for positive years and one for growth from first to last.
     evidence = []
     for row, value in zip(rows, values):
@@ -39,6 +54,12 @@ def quality_score(annual_fcf):
             "max_score": 6, "positive_fcf_years": positive,
             "fcf_grew": values[-1] > values[0],
             "growth_point": int(values[-1] > values[0]),
+            "resilience": {"mean_fcf_usd": mean_fcf,
+                           "median_fcf_usd": sorted(values)[2],
+                           "minimum_fcf_usd": min(values),
+                           "maximum_fcf_usd": max(values),
+                           "nonpositive_fcf_years": 5 - positive,
+                           "longest_nonpositive_streak": longest_nonpositive_streak},
             "evidence": evidence}
 
 
