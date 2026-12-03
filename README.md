@@ -524,3 +524,22 @@ Les observations clairsemées peuvent masquer des baisses, et les prix doivent
 être comparables (notamment après fractionnement). Dividendes, frais et liquidité
 sont exclus ; cette mesure ne décrit pas le risque d'un portefeuille et reste
 réservée à la recherche non certifiée.
+
+### Rendements annualisés descriptifs
+
+L'option booléenne `annualized_returns` de `screen_backtest` et du JSON CLI
+ajoute à chaque observation `annualized_return` : durée en jours calendaires,
+rendement de prix annualisé et statut. La formule est `(prix final / prix initial)
+** (365 / durée) - 1`, avec les mêmes dates de fin et la même fenêtre que le
+rendement principal. `NO_ENDPOINT` indique l'absence de prix final ; `OUT_OF_RANGE`
+signale un résultat trop grand pour être représenté. La section
+`screen.annualized_returns` présente les distributions des résultats disponibles
+et compte les dépassements séparément pour les décisions sélectionnées et rejetées.
+Les décisions indécidables sont exclues de ces distributions. L'option ne modifie
+ni les décisions ni les autres statistiques.
+
+Cette annualisation extrapole un rendement observé, notamment sur des intervalles
+courts ; elle ne prédit pas un rendement annuel. Les intervalles peuvent se
+chevaucher et les prix sont non certifiés ; distributions, coûts et fiscalité ne
+sont pas inclus. Ce diagnostic reste réservé à la recherche et ne représente pas
+une performance investissable.

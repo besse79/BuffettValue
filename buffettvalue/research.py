@@ -1,7 +1,7 @@
 """Local, unverified SEC/price research; no execution or certified backtest."""
 from bisect import bisect_left
 from datetime import date, timedelta
-from math import isfinite
+from math import expm1, isfinite, log
 
 from .sec import summarize, net_debt as sec_net_debt
 from .valuation import dcf, implied_growth
@@ -317,7 +317,8 @@ def screen_backtest(document, prices, *, growth, discount, terminal_growth, year
                     net_debt_source=None, assumptions_history=None, max_assumptions_age_days=None,
                     dcf_scenarios=None, evaluation_start=None, evaluation_end=None,
                     sec_filing_lag_days=1, fcf_basis="latest", cash_distributions=None,
-                    one_way_cost_bps=None, observed_drawdown=False):
+                    one_way_cost_bps=None, observed_drawdown=False,
+                    annualized_returns=False):
     """Evaluate a fixed screen against the next observed price interval.
 
     This is a sequence of hypothetical, independent observations, not a
@@ -327,6 +328,8 @@ def screen_backtest(document, prices, *, growth, discount, terminal_growth, year
         raise ValueError("min_quality must be an integer between 0 and 6")
     if type(observed_drawdown) is not bool:
         raise ValueError("observed_drawdown must be a boolean")
+    if type(annualized_returns) is not bool:
+        raise ValueError("annualized_returns must be a boolean")
     if (isinstance(min_margin, bool) or not isinstance(min_margin, (int, float))
             or not isfinite(min_margin) or not 0 <= min_margin < 1):
         raise ValueError("min_margin must be between 0 inclusive and 1 exclusive")
@@ -423,6 +426,8 @@ def screen_backtest(document, prices, *, growth, discount, terminal_growth, year
     selected_total_returns = []
     rejected_total_returns = []
     drawdowns = {True: [], False: []}
+    annualized = {True: [], False: []}
+    annualized_out_of_range = {True: 0, False: 0}
     for index, observation in enumerate(observations):
         score = observation["quality"]["score"]
         valuation = observation["dcf"]
@@ -459,6 +464,27 @@ def screen_backtest(document, prices, *, growth, discount, terminal_growth, year
             interval_return = observation["forward_return"]
         else:
             interval_return = observation["next_price_return"]
+        if annualized_returns:
+            diagnostic = {"holding_days": None, "annualized_price_return": None,
+                          "status": "NO_ENDPOINT"}
+            if interval_return is not None:
+                endpoint_index = endpoint if forward_days is not None else index + 1
+                holding_days = days[endpoint_index] - days[index]
+                diagnostic["holding_days"] = holding_days
+                try:
+                    value = expm1((log(observations[endpoint_index]["price_usd"])
+                                   - log(observation["price_usd"])) * 365 / holding_days)
+                    if not isfinite(value):
+                        raise OverflowError
+                except OverflowError:
+                    diagnostic["status"] = "OUT_OF_RANGE"
+                    if selected is not None:
+                        annualized_out_of_range[selected] += 1
+                else:
+                    diagnostic.update(annualized_price_return=value, status="AVAILABLE")
+                    if selected is not None:
+                        annualized[selected].append(value)
+            observation["annualized_return"] = diagnostic
         if observed_drawdown:
             drawdown = None
             if interval_return is not None:
@@ -568,6 +594,12 @@ def screen_backtest(document, prices, *, growth, discount, terminal_growth, year
         result["screen"]["observed_drawdown"] = {
             name: {"intervals": len(drawdowns[decision]),
                    "distribution": _return_distribution(drawdowns[decision])}
+            for name, decision in (("selected", True), ("rejected", False))}
+    if annualized_returns:
+        result["screen"]["annualized_returns"] = {
+            name: {"intervals": len(annualized[decision]),
+                   "out_of_range": annualized_out_of_range[decision],
+                   "return_distribution": _return_distribution(annualized[decision])}
             for name, decision in (("selected", True), ("rejected", False))}
     # Group by decision date, not endpoint: a forward return may cross years.
     # Keep unavailable outcomes visible instead of treating them as zero.
