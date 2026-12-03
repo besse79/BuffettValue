@@ -129,6 +129,11 @@ def _annual(document, tag, as_of):
         except (KeyError, ValueError, TypeError):
             malformed_starts[end] = max(filed, malformed_starts.get(end, filed))
             continue
+        # Reversed periods are malformed, not ordinary quarterly facts. Keep
+        # their filing date so an invalid revision cannot revive older data.
+        if start > end:
+            malformed_starts[end] = max(filed, malformed_starts.get(end, filed))
+            continue
         days = (end - start).days
         if not 330 <= days <= 380:
             continue
