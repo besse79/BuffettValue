@@ -79,6 +79,24 @@ def _parse_prices(prices):
     return parsed
 
 
+def _split_factor(splits, start, end):
+    """Number of ending shares per starting share for splits in (start, end]."""
+    factor = 1.0
+    for effective, ratio in splits or ():
+        if start < effective <= end:
+            factor *= ratio
+            if not isfinite(factor) or factor <= 0:
+                raise ValueError("split-adjusted return out of range")
+    return factor
+
+
+def _split_return(start_price, end_price, splits, start, end):
+    value = end_price / start_price * _split_factor(splits, start, end) - 1
+    if not isfinite(value):
+        raise ValueError("split-adjusted return out of range")
+    return value
+
+
 def backtest(document, prices, *, growth, discount, terminal_growth, years, net_debt_usd,
              max_fcf_age_days=550, max_shares_age_days=550,
              net_debt_history=None, max_net_debt_age_days=None, net_debt_source=None,
@@ -274,7 +292,8 @@ def backtest(document, prices, *, growth, discount, terminal_growth, years, net_
                 if str(exc) != "DCF calculation out of range":
                     raise
                 blockers.append("DCF_OUT_OF_RANGE")
-        next_return = parsed[index + 1][1] / price - 1 if index + 1 < len(parsed) else None
+        next_return = (_split_return(price, parsed[index + 1][1], splits, day, parsed[index + 1][0])
+                       if index + 1 < len(parsed) else None)
         if next_return is not None and not isfinite(next_return):
             raise ValueError("non-finite price return")
         observations.append({"date": day.isoformat(), "price_usd": price,
@@ -448,6 +467,8 @@ def screen_backtest(document, prices, *, growth, discount, terminal_growth, year
     if evaluation_start is not None or evaluation_end is not None:
         result["evaluation_window"] = {"start": start.isoformat() if start else None,
                                        "end": end.isoformat() if end else None}
+    return_splits = [(date.fromisoformat(row["effective_date"]), row["ratio"])
+                     for row in share_splits] if share_splits is not None else []
     eligible_returns = []
     rejected_returns = []
     rejected_without_return = 0
@@ -504,7 +525,9 @@ def screen_backtest(document, prices, *, growth, discount, terminal_growth, year
             target = days[index] + forward_days
             endpoint = bisect_left(days, target, lo=index + 1)
             if endpoint < len(days) and days[endpoint] - target <= max_forward_delay_days:
-                forward_return = observations[endpoint]["price_usd"] / observation["price_usd"] - 1
+                forward_return = _split_return(observation["price_usd"], observations[endpoint]["price_usd"],
+                                               return_splits, date.fromordinal(days[index]),
+                                               date.fromordinal(days[endpoint]))
                 if not isfinite(forward_return):
                     raise ValueError("non-finite forward price return")
                 observation["forward_return"] = forward_return
@@ -524,7 +547,9 @@ def screen_backtest(document, prices, *, growth, discount, terminal_growth, year
                 diagnostic["holding_days"] = holding_days
                 try:
                     value = expm1((log(observations[endpoint_index]["price_usd"])
-                                   - log(observation["price_usd"])) * 365 / holding_days)
+                                   - log(observation["price_usd"])
+                                   + log(_split_factor(return_splits, date.fromordinal(days[index]),
+                                                       date.fromordinal(days[endpoint_index])))) * 365 / holding_days)
                     if not isfinite(value):
                         raise OverflowError
                 except OverflowError:
@@ -543,7 +568,10 @@ def screen_backtest(document, prices, *, growth, discount, terminal_growth, year
                 peak = observation["price_usd"]
                 drawdown = 0.0
                 for point in observations[index + 1:endpoint_index + 1]:
-                    price = point["price_usd"]
+                    price = point["price_usd"] * _split_factor(
+                        return_splits, date.fromordinal(days[index]), date.fromisoformat(point["date"]))
+                    if not isfinite(price):
+                        raise ValueError("split-adjusted drawdown out of range")
                     peak = max(peak, price)
                     drawdown = min(drawdown, price / peak - 1)
                 if selected is not None:
@@ -557,7 +585,8 @@ def screen_backtest(document, prices, *, growth, discount, terminal_growth, year
             if end_date is not None:
                 start_day = date.fromisoformat(observation["date"])
                 end_day = date.fromisoformat(end_date)
-                cash = sum(amount for day, amount in distributions if start_day < day <= end_day)
+                cash = sum(amount * _split_factor(return_splits, start_day, day)
+                           for day, amount in distributions if start_day < day <= end_day)
                 total_return = interval_return + cash / observation["price_usd"]
                 if not isfinite(cash) or not isfinite(total_return):
                     raise ValueError("distribution return out of range")

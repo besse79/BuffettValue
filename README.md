@@ -161,8 +161,8 @@ le comportement et la moyenne entre prix successifs restent inchangés.
 
 Les prix futurs servent uniquement au calcul du rendement, jamais à la sélection.
 Les fenêtres peuvent se chevaucher et la disponibilité des prix peut biaiser la
-moyenne ; ni dividendes, frais, ajustements de splits ni transaction ne sont
-modélisés. Les prix doivent être comparables et fournis localement par l'utilisateur.
+moyenne ; les dividendes, frais et fractionnements ne sont pris en compte que
+si leurs options respectives sont fournies. Aucune transaction n’est modélisée.
 
 ### Comparaison facultative à un indice
 
@@ -582,8 +582,11 @@ antérieur ; une liste vide indique qu'aucun événement n'a été fourni.
 
 Cette liste locale n'est ni vérifiée ni garantie complète. Elle suppose que le
 nombre d'actions SEC correspond à sa date de référence et n'a pas déjà été ajusté
-pour un événement ultérieur. Les prix et distributions fournis doivent être
-compatibles avec les unités d'actions utilisées : cette option ne les ajuste pas
-et ne corrige pas les rendements traversant un fractionnement. Elle ne modélise
+pour un événement ultérieur. Les prix et distributions doivent être exprimés par action dans les unités en vigueur
+à leur date, sans ajustement rétrospectif des fractionnements déclarés. Les rendements
+utilisent les ratios effectifs entre le début exclu et la fin incluse ; les distributions
+sont multipliées par le nombre d’actions détenues à leur date. Les rendements
+annualisés, les baisses observées et les comparaisons utilisent aussi ces ratios.
+Les prix de référence restent fournis séparément et doivent être comparables. Elle ne modélise
 pas les émissions, rachats ou autres changements du nombre d'actions. Les résultats
 restent non certifiés et réservés à la recherche.
