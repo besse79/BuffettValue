@@ -423,7 +423,7 @@ def screen_backtest(document, prices, *, growth, discount, terminal_growth, year
                     sec_filing_lag_days=1, fcf_basis="latest", cash_distributions=None,
                     one_way_cost_bps=None, observed_drawdown=False,
                     annualized_returns=False, require_filing_provenance=False, share_splits=None,
-                    max_terminal_share=None):
+                    max_terminal_share=None, max_nonpositive_fcf_streak=None):
     """Evaluate a fixed screen against the next observed price interval.
 
     This is a sequence of hypothetical, independent observations, not a
@@ -444,6 +444,9 @@ def screen_backtest(document, prices, *, growth, discount, terminal_growth, year
             or not isinstance(max_terminal_share, (int, float))
             or not isfinite(max_terminal_share) or not 0 <= max_terminal_share <= 1):
         raise ValueError("max_terminal_share must be between 0 and 1 inclusive")
+    if max_nonpositive_fcf_streak is not None and (type(max_nonpositive_fcf_streak) is not int
+            or not 0 <= max_nonpositive_fcf_streak <= 5):
+        raise ValueError("max_nonpositive_fcf_streak must be an integer between 0 and 5")
     if (forward_days is None) != (max_forward_delay_days is None):
         raise ValueError("forward_days and max_forward_delay_days must be supplied together")
     if forward_days is not None and (type(forward_days) is not int or forward_days < 1
@@ -546,6 +549,7 @@ def screen_backtest(document, prices, *, growth, discount, terminal_growth, year
         valuation = observation["dcf"]
         margin = valuation["margin_of_safety"] if valuation else None
         terminal_share = valuation["terminal_share_of_enterprise_value"] if valuation else None
+        streak = observation["quality"].get("resilience", {}).get("longest_nonpositive_streak")
         evidence = observation["quality"].get("evidence", [])
         missing_fcf_provenance = (require_filing_provenance and score is not None
                                   and any(item.get("provenance_complete") is not True
@@ -557,7 +561,8 @@ def screen_backtest(document, prices, *, growth, discount, terminal_growth, year
             selected = None
         else:
             selected = (score >= min_quality and margin >= min_margin and
-                        (max_terminal_share is None or terminal_share <= max_terminal_share))
+                        (max_terminal_share is None or terminal_share <= max_terminal_share) and
+                        (max_nonpositive_fcf_streak is None or streak <= max_nonpositive_fcf_streak))
         observation["screen_selected"] = selected
         reasons = []
         if missing_fcf_provenance:
@@ -568,6 +573,8 @@ def screen_backtest(document, prices, *, growth, discount, terminal_growth, year
             reasons.append("QUALITY_" + observation["quality"]["reason"])
         elif score < min_quality:
             reasons.append("QUALITY_BELOW_THRESHOLD")
+        if streak is not None and max_nonpositive_fcf_streak is not None and streak > max_nonpositive_fcf_streak:
+            reasons.append("FCF_NONPOSITIVE_STREAK_ABOVE_THRESHOLD")
         if valuation is None:
             reasons.extend(observation["dcf_blockers"])
         elif margin is None:
@@ -726,6 +733,8 @@ def screen_backtest(document, prices, *, growth, discount, terminal_growth, year
         result["screen"]["require_filing_provenance"] = True
     if max_terminal_share is not None:
         result["screen"]["max_terminal_share"] = max_terminal_share
+    if max_nonpositive_fcf_streak is not None:
+        result["screen"]["max_nonpositive_fcf_streak"] = max_nonpositive_fcf_streak
     result["screen"]["coverage"] = {
         "observations": len(observations),
         "selected": sum(row["screen_selected"] is True for row in observations),
@@ -876,12 +885,14 @@ def screen_backtest(document, prices, *, growth, discount, terminal_growth, year
                 value = scenario["dcf"]
                 margin = value["margin_of_safety"] if value else None
                 terminal_share = value["terminal_share_of_enterprise_value"] if value else None
+                streak = observation["quality"].get("resilience", {}).get("longest_nonpositive_streak")
                 provenance_blocked = any(reason in observation["screen_reasons"] for reason in
                                          ("FCF_PROVENANCE_INCOMPLETE", "SHARES_PROVENANCE_INCOMPLETE"))
                 selected = (None if score is None or margin is None or provenance_blocked
                             or (max_terminal_share is not None and terminal_share is None) else
                             score >= min_quality and margin >= min_margin and
-                            (max_terminal_share is None or terminal_share <= max_terminal_share))
+                            (max_terminal_share is None or terminal_share <= max_terminal_share) and
+                            (max_nonpositive_fcf_streak is None or streak <= max_nonpositive_fcf_streak))
                 scenario["screen_selected"] = selected
                 decisions.append(selected)
                 interval = (observation["forward_return"] if forward_days is not None

@@ -106,6 +106,14 @@ et le score restent visibles pour audit. Cette vérification de présence ne
 certifie ni les données, ni les prix, ni leur disponibilité historique ; elle
 ne vérifie pas non plus la provenance des hypothèses ou de la dette externe.
 
+Le filtre facultatif `max_nonpositive_fcf_streak` limite la plus longue séquence
+d’exercices consécutifs à FCF nul ou négatif parmi les cinq exercices du score.
+Il accepte un entier de 0 à 5, limite incluse, et s’applique aussi aux scénarios
+DCF. Un dépassement apparaît dans `screen_reasons` sous
+`FCF_NONPOSITIVE_STREAK_ABOVE_THRESHOLD` ; un score indisponible laisse la
+décision indéterminée. Sans cette option, les décisions sont inchangées. Ce
+filtre descriptif ne certifie pas les données ni les performances.
+
 ### Ligne de commande de recherche hors ligne
 
 Le même filtre est accessible sans réseau ni base de données :
