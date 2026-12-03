@@ -461,6 +461,14 @@ s'appliquent aussi. La valeur par défaut `latest` conserve le comportement
 existant. Cette moyenne historique ne garantit pas la normalisation économique
 des flux et les résultats restent non certifiés et réservés à la recherche.
 
+L'option `fcf_basis: "five_year_median"` utilise, dans les mêmes interfaces,
+la médiane des cinq derniers FCF annuels consécutifs. Elle réduit l'influence
+d'une valeur extrême unique sur la base de valorisation, sans éliminer les
+biais ni garantir un flux normalisé. Les mêmes contrôles de disponibilité,
+fraîcheur et provenance s'appliquent ; la base alimente le DCF principal,
+les scénarios et la croissance implicite. Les résultats restent non certifiés
+et réservés à la recherche.
+
 Les sections `screen`, `screen.rejected`, `screen.non_overlapping` et chaque
 élément de `scenario_screens` exposent aussi `return_distribution` : nombre
 d'intervalles, minimum, médiane, maximum et nombres de rendements négatifs,

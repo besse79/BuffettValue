@@ -6,6 +6,47 @@ from test_research_cli import inputs
 
 
 class FcfBasisTests(unittest.TestCase):
+    def test_median_uses_five_available_periods_for_all_valuations(self):
+        doc, payload = inputs()
+        operating = doc['facts']['us-gaap']['NetCashProvidedByUsedInOperatingActivities']['units']['USD']
+        next(row for row in operating if row['end'] == '2023-12-31')['val'] = 10000
+        scenario = dict(name='case', growth=.01, discount=.12, terminal_growth=.01, years=5)
+        rows = evaluate(doc, {**payload, 'fcf_basis': 'five_year_median',
+                              'dcf_scenarios': [scenario]})['observations']
+        for row in rows[1:]:
+            values = [item['free_cash_flow_usd'] for item in row['annual_fcf'][-5:]]
+            median = sorted(values)[2]
+            self.assertEqual(row['fcf_basis']['value_usd'], median)
+            self.assertEqual(row['fcf_basis']['period_ends'],
+                             [item['period_end'] for item in row['annual_fcf'][-5:]])
+            self.assertEqual(row['dcf'], dcf(median, payload['growth'], payload['discount'],
+                                            payload['terminal_growth'], payload['years'], 0,
+                                            row['shares']['value'], row['price_usd']))
+            self.assertEqual(row['dcf_scenarios'][0]['dcf'],
+                             dcf(median, scenario['growth'], scenario['discount'],
+                                 scenario['terminal_growth'], scenario['years'], 0,
+                                 row['shares']['value'], row['price_usd']))
+            self.assertEqual(row['implied_growth'],
+                             implied_growth(median, payload['discount'], payload['terminal_growth'],
+                                            payload['years'], 0, row['shares']['value'], row['price_usd']))
+        self.assertNotEqual(rows[1]['fcf_basis']['value_usd'],
+                            evaluate(doc, {**payload, 'fcf_basis': 'five_year_average'})['observations'][1]['fcf_basis']['value_usd'])
+        self.assertIsNone(rows[0]['dcf'])
+
+    def test_median_requires_contiguous_fresh_fcf_and_recovers(self):
+        doc, payload = inputs()
+        for tag in ('NetCashProvidedByUsedInOperatingActivities', 'PaymentsToAcquirePropertyPlantAndEquipment'):
+            rows = doc['facts']['us-gaap'][tag]['units']['USD']
+            next(row for row in rows if row['end'] == '2023-12-31')['start'] = '2023-01-15'
+        row = evaluate(doc, {**payload, 'fcf_basis': 'five_year_median'})['observations'][1]
+        self.assertEqual(row['quality']['reason'], 'NONCONSECUTIVE_HISTORY')
+        self.assertIn('FCF_BASIS_UNAVAILABLE', row['dcf_blockers'])
+        self.assertIsNone(row['screen_selected'])
+        stale = evaluate(doc, {**payload, 'fcf_basis': 'five_year_median',
+                               'max_fcf_age_days': 0})['observations'][1]
+        self.assertEqual(stale['freshness']['fcf_status'], 'STALE')
+        self.assertIsNone(stale['fcf_basis']['value_usd'])
+
     def test_gap_between_fiscal_periods_blocks_score_and_average(self):
         doc, payload = inputs()
         for tag in ('NetCashProvidedByUsedInOperatingActivities', 'PaymentsToAcquirePropertyPlantAndEquipment'):
