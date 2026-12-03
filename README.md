@@ -337,6 +337,10 @@ résolu, même si leurs valeurs concordent : aucun dépôt unique ne peut être 
 Un fait de dette SEC portant une date `start` n'est pas un fait instantané valide.
 S'il appartient au dernier bilan ou à sa dernière révision, la dette devient
 `UNRESOLVED` et suspend le DCF et le filtre jusqu'à une correction complète.
+De même, un fait de dette ou d'une composante non modélisée issu d'un formulaire
+autre que 10-K, 10-K/A, 10-Q ou 10-Q/A ne peut pas être ignoré s'il concerne
+le dernier bilan ou sa dernière révision ; la dette reste non résolue jusqu'à
+une correction périodique complète. Le décalage de publication s'applique aussi.
 
 Chaque FCF annuel expose `accession`, le numéro de dépôt commun aux deux flux,
 ou `null` si les deux faits simplifiés sont sans numéro. Les actions exposent

@@ -21,11 +21,8 @@ def net_debt(document, as_of):
         raise ValueError("invalid as_of")
     rows = {}
     for tag in NET_DEBT_TAGS:
-        rows[tag] = [(row, filed, end) for row, filed, end in
-                     _facts(document, "us-gaap", tag, "USD", as_of,
-                            forms=("10-K", "10-K/A", "10-Q", "10-Q/A"))]
-    extras = {tag: _facts(document, "us-gaap", tag, "USD", as_of,
-                          forms=("10-K", "10-K/A", "10-Q", "10-Q/A"))
+        rows[tag] = _facts(document, "us-gaap", tag, "USD", as_of)
+    extras = {tag: _facts(document, "us-gaap", tag, "USD", as_of)
               for tag in UNMODELED_DEBT_TAGS}
     ends = [end for items in (*rows.values(), *extras.values()) for _, _, end in items]
     if not ends:
@@ -44,6 +41,8 @@ def net_debt(document, as_of):
         # Every latest observation must have a usable filing identifier. A
         # duplicate with a missing identifier cannot establish provenance.
         if (len(values) != 1 or None in values or next(iter(values)) < 0
+                or any(row.get("form") not in ("10-K", "10-K/A", "10-Q", "10-Q/A")
+                       for row in latest_rows)
                 or any("start" in row for row in latest_rows)
                 or any(not isinstance(row.get("accn"), str) or not row["accn"].strip()
                        for row in latest_rows)):
@@ -67,6 +66,7 @@ def net_debt(document, as_of):
         latest_rows = [row for row, filed in extra if filed == latest]
         if (latest != chosen[0][1] or
                 any(_numeric_value(row) != 0 or "start" in row or
+                    row.get("form") not in ("10-K", "10-K/A", "10-Q", "10-Q/A") or
                     row.get("accn") not in common for row in latest_rows)):
             return {"status": "UNRESOLVED", "period_end": end.isoformat(),
                     "reason": "UNMODELED_DEBT_COMPONENT", "component": tag}

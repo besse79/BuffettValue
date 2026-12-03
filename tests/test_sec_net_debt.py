@@ -14,6 +14,43 @@ def add_balance(doc, values=(30, 80, 20), filed='2026-02-15', end='2025-12-31', 
 
 
 class SecNetDebtTests(unittest.TestCase):
+    def test_unsupported_debt_facts_cannot_be_ignored_on_same_day_or_new_period(self):
+        for changes in (dict(filed='2026-02-15', end='2025-12-31'),
+                        dict(filed='2027-02-15', end='2026-12-31')):
+            with self.subTest(changes=changes):
+                doc = document()
+                add_balance(doc)
+                row = dict(val=30, form='8-K', accn='other', **changes)
+                doc['facts']['us-gaap'][NET_DEBT_TAGS[0]]['units']['USD'].append(row)
+                self.assertEqual(net_debt(doc, '2027-03-01')['status'], 'UNRESOLVED')
+
+    def test_unsupported_new_filing_blocks_debt_and_screen_until_corrected(self):
+        for tag in (NET_DEBT_TAGS[0], UNMODELED_DEBT_TAGS[0]):
+            with self.subTest(tag=tag):
+                doc, _ = inputs()
+                add_balance(doc)
+                rows = doc['facts']['us-gaap'].setdefault(
+                    tag, {'units': {'USD': []}})['units']['USD']
+                rows.append(dict(val=0, filed='2026-03-01', end='2025-12-31',
+                                 form='8-K', accn='b'))
+                add_balance(doc, filed='2026-04-01', accn='c')
+                if tag in UNMODELED_DEBT_TAGS:
+                    rows.append(dict(val=0, filed='2026-04-01', end='2025-12-31',
+                                     form='10-K/A', accn='c'))
+                prices = [dict(date=day, price=10, currency='USD') for day in
+                          ('2026-03-01', '2026-03-02', '2026-04-02')]
+                result = screen_backtest(doc, prices, growth=.03, discount=.1,
+                    terminal_growth=.02, years=10, net_debt_usd=0,
+                    net_debt_source='SEC', min_quality=0, min_margin=0)
+                before, blocked, corrected = result['observations']
+                self.assertIsNotNone(before['dcf'])
+                self.assertEqual(blocked['net_debt']['status'], 'UNRESOLVED')
+                self.assertIsNotNone(blocked['quality']['score'])
+                self.assertIsNone(blocked['dcf'])
+                self.assertIsNone(blocked['screen_selected'])
+                self.assertIsNotNone(corrected['dcf'])
+                self.assertFalse(result['paper_eligible'])
+
     def test_bridge_evidence_tracks_filings_through_research_cli(self):
         doc, payload = inputs()
         add_balance(doc, (30, 80, 150))
