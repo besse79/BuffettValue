@@ -665,3 +665,17 @@ scénario DCF et à ses statistiques, sans modifier les valorisations. Le seuil
 apparaît dans `screen` et son omission conserve les décisions existantes. Cette
 mesure dépend entièrement des hypothèses du DCF et ne certifie ni les données ni
 les résultats, qui restent réservés à la recherche.
+
+### Régularité des améliorations du FCF
+
+Le bloc `quality.resilience` indique `fcf_improvement_years`, le nombre de hausses
+strictes du FCF entre deux exercices consécutifs parmi les cinq exercices du score
+(de 0 à 4). Une égalité ne compte pas comme une hausse ; une amélioration peut
+partir d'un FCF négatif. Ce diagnostic ne modifie pas le score existant.
+
+L'option `min_fcf_improvement_years` de `screen_backtest` et du JSON CLI accepte
+un entier de 0 à 4, seuil inclus. Une valeur insuffisante rejette la décision avec
+le motif `FCF_IMPROVEMENT_YEARS_BELOW_THRESHOLD` ; elle s'applique également aux
+scénarios DCF. Sans score disponible, la décision reste indéterminée. L'omission
+de l'option conserve les décisions existantes. Ces comparaisons historiques ne
+prévoient pas les flux futurs et restent non certifiées et réservées à la recherche.

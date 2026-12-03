@@ -59,6 +59,7 @@ def quality_score(annual_fcf):
                            "minimum_fcf_usd": min(values),
                            "maximum_fcf_usd": max(values),
                            "nonpositive_fcf_years": 5 - positive,
+                           "fcf_improvement_years": sum(b > a for a, b in zip(values, values[1:])),
                            "longest_nonpositive_streak": longest_nonpositive_streak},
             "evidence": evidence}
 
@@ -424,7 +425,7 @@ def screen_backtest(document, prices, *, growth, discount, terminal_growth, year
                     one_way_cost_bps=None, observed_drawdown=False,
                     annualized_returns=False, require_filing_provenance=False, share_splits=None,
                     max_terminal_share=None, max_nonpositive_fcf_streak=None,
-                    min_positive_fcf_years=None):
+                    min_positive_fcf_years=None, min_fcf_improvement_years=None):
     """Evaluate a fixed screen against the next observed price interval.
 
     This is a sequence of hypothetical, independent observations, not a
@@ -451,6 +452,9 @@ def screen_backtest(document, prices, *, growth, discount, terminal_growth, year
     if min_positive_fcf_years is not None and (type(min_positive_fcf_years) is not int
             or not 0 <= min_positive_fcf_years <= 5):
         raise ValueError("min_positive_fcf_years must be an integer between 0 and 5")
+    if min_fcf_improvement_years is not None and (type(min_fcf_improvement_years) is not int
+            or not 0 <= min_fcf_improvement_years <= 4):
+        raise ValueError("min_fcf_improvement_years must be an integer between 0 and 4")
     if (forward_days is None) != (max_forward_delay_days is None):
         raise ValueError("forward_days and max_forward_delay_days must be supplied together")
     if forward_days is not None and (type(forward_days) is not int or forward_days < 1
@@ -555,6 +559,7 @@ def screen_backtest(document, prices, *, growth, discount, terminal_growth, year
         terminal_share = valuation["terminal_share_of_enterprise_value"] if valuation else None
         streak = observation["quality"].get("resilience", {}).get("longest_nonpositive_streak")
         positive_years = observation["quality"].get("positive_fcf_years")
+        improvement_years = observation["quality"].get("resilience", {}).get("fcf_improvement_years")
         evidence = observation["quality"].get("evidence", [])
         missing_fcf_provenance = (require_filing_provenance and score is not None
                                   and any(item.get("provenance_complete") is not True
@@ -568,7 +573,8 @@ def screen_backtest(document, prices, *, growth, discount, terminal_growth, year
             selected = (score >= min_quality and margin >= min_margin and
                         (max_terminal_share is None or terminal_share <= max_terminal_share) and
                         (max_nonpositive_fcf_streak is None or streak <= max_nonpositive_fcf_streak) and
-                        (min_positive_fcf_years is None or positive_years >= min_positive_fcf_years))
+                        (min_positive_fcf_years is None or positive_years >= min_positive_fcf_years) and
+                        (min_fcf_improvement_years is None or improvement_years >= min_fcf_improvement_years))
         observation["screen_selected"] = selected
         reasons = []
         if missing_fcf_provenance:
@@ -583,6 +589,8 @@ def screen_backtest(document, prices, *, growth, discount, terminal_growth, year
             reasons.append("FCF_NONPOSITIVE_STREAK_ABOVE_THRESHOLD")
         if positive_years is not None and min_positive_fcf_years is not None and positive_years < min_positive_fcf_years:
             reasons.append("FCF_POSITIVE_YEARS_BELOW_THRESHOLD")
+        if improvement_years is not None and min_fcf_improvement_years is not None and improvement_years < min_fcf_improvement_years:
+            reasons.append("FCF_IMPROVEMENT_YEARS_BELOW_THRESHOLD")
         if valuation is None:
             reasons.extend(observation["dcf_blockers"])
         elif margin is None:
@@ -745,6 +753,8 @@ def screen_backtest(document, prices, *, growth, discount, terminal_growth, year
         result["screen"]["max_nonpositive_fcf_streak"] = max_nonpositive_fcf_streak
     if min_positive_fcf_years is not None:
         result["screen"]["min_positive_fcf_years"] = min_positive_fcf_years
+    if min_fcf_improvement_years is not None:
+        result["screen"]["min_fcf_improvement_years"] = min_fcf_improvement_years
     result["screen"]["coverage"] = {
         "observations": len(observations),
         "selected": sum(row["screen_selected"] is True for row in observations),
@@ -897,6 +907,7 @@ def screen_backtest(document, prices, *, growth, discount, terminal_growth, year
                 terminal_share = value["terminal_share_of_enterprise_value"] if value else None
                 streak = observation["quality"].get("resilience", {}).get("longest_nonpositive_streak")
                 positive_years = observation["quality"].get("positive_fcf_years")
+                improvement_years = observation["quality"].get("resilience", {}).get("fcf_improvement_years")
                 provenance_blocked = any(reason in observation["screen_reasons"] for reason in
                                          ("FCF_PROVENANCE_INCOMPLETE", "SHARES_PROVENANCE_INCOMPLETE"))
                 selected = (None if score is None or margin is None or provenance_blocked
@@ -904,7 +915,8 @@ def screen_backtest(document, prices, *, growth, discount, terminal_growth, year
                             score >= min_quality and margin >= min_margin and
                             (max_terminal_share is None or terminal_share <= max_terminal_share) and
                             (max_nonpositive_fcf_streak is None or streak <= max_nonpositive_fcf_streak) and
-                            (min_positive_fcf_years is None or positive_years >= min_positive_fcf_years))
+                            (min_positive_fcf_years is None or positive_years >= min_positive_fcf_years) and
+                            (min_fcf_improvement_years is None or improvement_years >= min_fcf_improvement_years))
                 scenario["screen_selected"] = selected
                 decisions.append(selected)
                 interval = (observation["forward_return"] if forward_days is not None

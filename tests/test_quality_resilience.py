@@ -18,7 +18,8 @@ class QualityResilienceTests(unittest.TestCase):
         self.assertEqual(result['resilience'], {
             'mean_fcf_usd': 1.4, 'median_fcf_usd': 0,
             'minimum_fcf_usd': -5, 'maximum_fcf_usd': 10,
-            'nonpositive_fcf_years': 3, 'longest_nonpositive_streak': 2})
+            'nonpositive_fcf_years': 3, 'fcf_improvement_years': 1,
+            'longest_nonpositive_streak': 2})
 
     def test_large_finite_mean_and_invalid_values(self):
         self.assertAlmostEqual(quality_score(rows([1e308] * 5))['resilience']['mean_fcf_usd'] / 1e308, 1)
