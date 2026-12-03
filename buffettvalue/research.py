@@ -401,7 +401,8 @@ def screen_backtest(document, prices, *, growth, discount, terminal_growth, year
                     dcf_scenarios=None, evaluation_start=None, evaluation_end=None,
                     sec_filing_lag_days=1, fcf_basis="latest", cash_distributions=None,
                     one_way_cost_bps=None, observed_drawdown=False,
-                    annualized_returns=False, require_filing_provenance=False, share_splits=None):
+                    annualized_returns=False, require_filing_provenance=False, share_splits=None,
+                    max_terminal_share=None):
     """Evaluate a fixed screen against the next observed price interval.
 
     This is a sequence of hypothetical, independent observations, not a
@@ -418,6 +419,10 @@ def screen_backtest(document, prices, *, growth, discount, terminal_growth, year
     if (isinstance(min_margin, bool) or not isinstance(min_margin, (int, float))
             or not isfinite(min_margin) or not 0 <= min_margin < 1):
         raise ValueError("min_margin must be between 0 inclusive and 1 exclusive")
+    if max_terminal_share is not None and (isinstance(max_terminal_share, bool)
+            or not isinstance(max_terminal_share, (int, float))
+            or not isfinite(max_terminal_share) or not 0 <= max_terminal_share <= 1):
+        raise ValueError("max_terminal_share must be between 0 and 1 inclusive")
     if (forward_days is None) != (max_forward_delay_days is None):
         raise ValueError("forward_days and max_forward_delay_days must be supplied together")
     if forward_days is not None and (type(forward_days) is not int or forward_days < 1
@@ -519,16 +524,19 @@ def screen_backtest(document, prices, *, growth, discount, terminal_growth, year
         score = observation["quality"]["score"]
         valuation = observation["dcf"]
         margin = valuation["margin_of_safety"] if valuation else None
+        terminal_share = valuation["terminal_share_of_enterprise_value"] if valuation else None
         evidence = observation["quality"].get("evidence", [])
         missing_fcf_provenance = (require_filing_provenance and score is not None
                                   and any(item.get("provenance_complete") is not True
                                           for item in evidence))
         missing_shares_provenance = (require_filing_provenance and observation["shares"] is not None
                                      and observation["shares"].get("provenance_complete") is not True)
-        if score is None or margin is None or missing_fcf_provenance or missing_shares_provenance:
+        if (score is None or margin is None or missing_fcf_provenance or missing_shares_provenance
+                or (max_terminal_share is not None and terminal_share is None)):
             selected = None
         else:
-            selected = score >= min_quality and margin >= min_margin
+            selected = (score >= min_quality and margin >= min_margin and
+                        (max_terminal_share is None or terminal_share <= max_terminal_share))
         observation["screen_selected"] = selected
         reasons = []
         if missing_fcf_provenance:
@@ -545,6 +553,11 @@ def screen_backtest(document, prices, *, growth, discount, terminal_growth, year
             reasons.append("NONPOSITIVE_INTRINSIC_VALUE")
         elif margin < min_margin:
             reasons.append("MARGIN_BELOW_THRESHOLD")
+        if max_terminal_share is not None and valuation is not None:
+            if terminal_share is None:
+                reasons.append("TERMINAL_SHARE_UNAVAILABLE")
+            elif terminal_share > max_terminal_share:
+                reasons.append("TERMINAL_SHARE_ABOVE_THRESHOLD")
         observation["screen_reasons"] = reasons
         if forward_days is not None:
             target = days[index] + forward_days
@@ -690,6 +703,8 @@ def screen_backtest(document, prices, *, growth, discount, terminal_growth, year
                         "return_distribution": _return_distribution(eligible_returns)}
     if require_filing_provenance:
         result["screen"]["require_filing_provenance"] = True
+    if max_terminal_share is not None:
+        result["screen"]["max_terminal_share"] = max_terminal_share
     result["screen"]["coverage"] = {
         "observations": len(observations),
         "selected": sum(row["screen_selected"] is True for row in observations),
@@ -839,10 +854,13 @@ def screen_backtest(document, prices, *, growth, discount, terminal_growth, year
                 score = observation["quality"]["score"]
                 value = scenario["dcf"]
                 margin = value["margin_of_safety"] if value else None
+                terminal_share = value["terminal_share_of_enterprise_value"] if value else None
                 provenance_blocked = any(reason in observation["screen_reasons"] for reason in
                                          ("FCF_PROVENANCE_INCOMPLETE", "SHARES_PROVENANCE_INCOMPLETE"))
-                selected = (None if score is None or margin is None or provenance_blocked else
-                            score >= min_quality and margin >= min_margin)
+                selected = (None if score is None or margin is None or provenance_blocked
+                            or (max_terminal_share is not None and terminal_share is None) else
+                            score >= min_quality and margin >= min_margin and
+                            (max_terminal_share is None or terminal_share <= max_terminal_share))
                 scenario["screen_selected"] = selected
                 decisions.append(selected)
                 interval = (observation["forward_return"] if forward_days is not None

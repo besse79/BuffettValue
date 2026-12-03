@@ -620,3 +620,15 @@ annualisés, les baisses observées et les comparaisons utilisent aussi ces rati
 Les prix de référence restent fournis séparément et doivent être comparables. Elle ne modélise
 pas les émissions, rachats ou autres changements du nombre d'actions. Les résultats
 restent non certifiés et réservés à la recherche.
+
+### Filtre facultatif de dépendance à la valeur terminale
+
+`screen_backtest` et le JSON CLI acceptent `max_terminal_share`, un nombre fini
+entre 0 et 1 inclus. Une valorisation dont la part terminale actualisée dans la
+valeur d'entreprise dépasse ce seuil est rejetée avec le motif
+`TERMINAL_SHARE_ABOVE_THRESHOLD` ; l'égalité est acceptée. Une part indisponible
+rend la décision indéterminée. La règle s'applique aussi indépendamment à chaque
+scénario DCF et à ses statistiques, sans modifier les valorisations. Le seuil
+apparaît dans `screen` et son omission conserve les décisions existantes. Cette
+mesure dépend entièrement des hypothèses du DCF et ne certifie ni les données ni
+les résultats, qui restent réservés à la recherche.

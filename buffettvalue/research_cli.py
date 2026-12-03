@@ -14,7 +14,8 @@ _OPTIONAL = {"max_fcf_age_days", "max_shares_age_days",
              "assumptions_history", "max_assumptions_age_days", "dcf_scenarios",
              "evaluation_start", "evaluation_end", "sec_filing_lag_days", "fcf_basis",
              "cash_distributions", "one_way_cost_bps", "observed_drawdown",
-             "annualized_returns", "require_filing_provenance", "share_splits"}
+             "annualized_returns", "require_filing_provenance", "share_splits",
+             "max_terminal_share"}
 
 
 def evaluate(document, payload):
