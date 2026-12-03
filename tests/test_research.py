@@ -370,6 +370,10 @@ class InvalidNumericRevisionTests(unittest.TestCase):
                     else:
                         rows = doc["facts"]["us-gaap"][tag]["units"]["USD"]
                         rows.extend([fact(invalid, "2026-04-01"), fact(100 if tag.startswith("Net") else 20, "2026-05-01")])
+                        other = ("PaymentsToAcquirePropertyPlantAndEquipment" if tag.startswith("Net")
+                                 else "NetCashProvidedByUsedInOperatingActivities")
+                        doc["facts"]["us-gaap"][other]["units"]["USD"].append(
+                            fact(20 if tag.startswith("Net") else 100, "2026-05-01"))
                     prices = [dict(date=day, price=10, currency="USD") for day in
                               ("2026-03-01", "2026-04-01", "2026-04-02", "2026-05-02")]
                     result = screen_backtest(doc, prices, growth=.03, discount=.1, terminal_growth=.02,

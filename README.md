@@ -128,7 +128,8 @@ si leurs faits retenus partagent un numéro de dépôt (`accn`) lorsqu'il est fo
 Une révision partielle peut donc exclure cet exercice jusqu'à ce que les deux faits
 proviennent d'un même dépôt. Si les deux faits ne comportent aucun numéro de dépôt,
 leur rapprochement reste accepté pour les fichiers locaux simplifiés, sans vérification
-de provenance ; le résultat reste réservé à la recherche.
+de provenance, uniquement si leurs dates de dépôt sont identiques. Une date identique
+ne prouve pas qu'ils proviennent du même dépôt ; le résultat reste réservé à la recherche.
 Un doublon sans numéro ne suffit pas à rapprocher des faits lorsque l'un des deux
 comporte aussi un numéro de dépôt : dans ce cas, un numéro commun est nécessaire.
 Lorsque plusieurs dépôts distincts à la même date contiennent chacun les deux

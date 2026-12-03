@@ -176,6 +176,7 @@ class LatestFcfStatusTests(unittest.TestCase):
         d = document()
         cap = d['facts']['us-gaap']['PaymentsToAcquirePropertyPlantAndEquipment']['units']['USD']
         cap[:] = [fact(20, '2026-02-15'), fact(-5, '2026-04-01'), fact(25, '2026-05-01')]
+        d['facts']['us-gaap']['NetCashProvidedByUsedInOperatingActivities']['units']['USD'].append(fact(100, '2026-05-01'))
         self.assertEqual(summarize(d, '2026-03-31')['annual_fcf'][0]['free_cash_flow_usd'], 80)
         invalid = summarize(d, '2026-04-01')
         self.assertEqual(invalid['latest_fcf_status'], 'UNRESOLVED')

@@ -235,8 +235,10 @@ def summarize(document, as_of):
         # supplied the pair, and same-day filings have no reliable ordering.
         if len(common - {None}) > 1:
             continue
-        # A known accession identifies one filing and therefore one filing date.
-        if common - {None} and op["filed"] != cap["filed"]:
+        # A filing has one date, including when both identifiers are missing.
+        # Otherwise a partial later amendment could be combined with an older
+        # fact and create an FCF that no filing actually reported.
+        if op["filed"] != cap["filed"]:
             continue
         fcf = op["value"] - cap["value"]
         if not isfinite(fcf):

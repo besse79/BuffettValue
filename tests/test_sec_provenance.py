@@ -62,6 +62,7 @@ class FilingProvenanceTests(unittest.TestCase):
                 rows[:] = [fact(100, '2026-02-15'),
                            dict(fact(150, '2026-04-01'), accn=bad),
                            fact(160, '2026-05-01')]
+                doc['facts']['us-gaap']['PaymentsToAcquirePropertyPlantAndEquipment']['units']['USD'].append(fact(20, '2026-05-01'))
                 self.assertEqual(summarize(doc, '2026-03-31')['latest_fcf_status'], 'AVAILABLE')
                 self.assertEqual(summarize(doc, '2026-04-01')['latest_fcf_status'], 'UNRESOLVED')
                 self.assertEqual(summarize(doc, '2026-05-01')['annual_fcf'][0]['free_cash_flow_usd'], 140)
