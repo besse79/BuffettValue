@@ -524,6 +524,13 @@ fraîcheur et provenance s'appliquent ; la base alimente le DCF principal,
 les scénarios et la croissance implicite. Les résultats restent non certifiés
 et réservés à la recherche.
 
+L'option `fcf_basis: "five_year_minimum"` utilise le plus faible des cinq
+FCF annuels consécutifs disponibles à la date d'observation, y compris s'il
+est nul ou négatif. Elle applique les mêmes contrôles et alimente les mêmes
+calculs que la médiane. C'est un scénario fondé sur le passé, pas une borne
+garantie des flux futurs ; les données et résultats restent réservés à la
+recherche.
+
 Les sections `screen`, `screen.rejected`, `screen.non_overlapping` et chaque
 élément de `scenario_screens` exposent aussi `return_distribution` : nombre
 d'intervalles, minimum, médiane, maximum et nombres de rendements négatifs,

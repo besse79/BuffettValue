@@ -137,7 +137,7 @@ def backtest(document, prices, *, growth, discount, terminal_growth, years, net_
     Adjacent price returns are descriptive only: no portfolio, trades, or claim
     that the supplied historical observations were available point in time.
     """
-    if fcf_basis not in ("latest", "five_year_average", "five_year_median"):
+    if fcf_basis not in ("latest", "five_year_average", "five_year_median", "five_year_minimum"):
         raise ValueError("invalid fcf_basis")
     if not isinstance(prices, list) or len(prices) < 2:
         raise ValueError("at least two price observations required")
@@ -249,14 +249,18 @@ def backtest(document, prices, *, growth, discount, terminal_growth, years, net_
                                       "STALE_FCF" if fcf_status == "STALE" else "INSUFFICIENT_HISTORY")}
         basis_value = annual[-1]["free_cash_flow_usd"] if fcf_status == "FRESH" else None
         basis_periods = [annual[-1]["period_end"]] if basis_value is not None else []
-        if fcf_basis in ("five_year_average", "five_year_median"):
+        if fcf_basis != "latest":
             basis_value = None
             basis_periods = []
             if quality.get("score") is not None:
                 basis_periods = [row["period_end"] for row in annual[-5:]]
                 values = [row["free_cash_flow_usd"] for row in annual[-5:]]
-                basis_value = (sum(value / 5 for value in values)
-                               if fcf_basis == "five_year_average" else sorted(values)[2])
+                if fcf_basis == "five_year_average":
+                    basis_value = sum(value / 5 for value in values)
+                elif fcf_basis == "five_year_median":
+                    basis_value = sorted(values)[2]
+                else:
+                    basis_value = min(values)
                 if not isfinite(basis_value):
                     basis_value = None
         debt = net_debt_usd
