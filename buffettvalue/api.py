@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, StrictInt, FiniteFloat
 from .__main__ import evaluate
 from .mkd_observations import observed_history
 from .fx import to_eur
+from .sec import summarize
 
 app = FastAPI(title="BuffettValue", version="1.0.0")
 
@@ -56,3 +57,36 @@ def market(body: MarketDCF):
         raise HTTPException(422,str(exc)) from exc
     except OSError as exc:
         raise HTTPException(503,"MKD unavailable") from exc
+
+class SecDCF(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    sec_document: dict
+    growth: FiniteFloat
+    discount: FiniteFloat
+    terminal_growth: FiniteFloat
+    years: StrictInt
+    net_debt: FiniteFloat
+    price: FiniteFloat
+
+
+@app.post("/v1/dcf/sec")
+def sec_dcf(body: SecDCF):
+    cutoff = datetime.now(timezone.utc).date() - timedelta(days=1)
+    try:
+        summary = summarize(body.sec_document, cutoff)
+        if summary["latest_fcf_status"] != "AVAILABLE" or summary["shares_status"] != "AVAILABLE":
+            raise ValueError("Derniers FCF ou titres SEC indisponibles")
+        annual = summary["annual_fcf"][-1]
+        shares = summary["shares"]
+        if not annual["provenance_complete"] or not shares["provenance_complete"]:
+            raise ValueError("Provenance SEC incomplète")
+        assumptions = body.model_dump(exclude={"sec_document"})
+        assumptions.update(free_cash_flow=annual["free_cash_flow_usd"], shares=shares["value"])
+        return {
+            **evaluate(assumptions), "currency": "USD", "paper_eligible": False,
+            "fundamentals_source": "SEC_COMPANYFACTS", "price_source": "USER_ASSUMPTIONS",
+            "sec": {"entity_name": summary["entity_name"], "as_of": summary["as_of"],
+                    "fcf": annual, "shares": shares},
+        }
+    except (ValueError, ArithmeticError, TypeError, AttributeError) as exc:
+        raise HTTPException(422, str(exc)) from exc
