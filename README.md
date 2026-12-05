@@ -17,7 +17,16 @@ python3 -m buffettvalue --input examples/dcf-example.json
 python3 -m unittest discover -s tests -v
 ```
 
-**Limites bloquantes pour la V1 complète :** chiffres manuels non datés et non certifiés ; pas encore d'ingestion SEC, d'analyse historique 5–10 ans, de suivi de portefeuille ni d'ordres PAPER. L'interface ne donne aucun signal d'achat automatisé.
+Le JSON DCF accepte un objet optionnel `sensitivity`, par exemple
+`"sensitivity": {"growth_rates": [0.03, 0.05, 0.07], "discount_rates": [0.08, 0.10, 0.12]}`.
+Chaque liste contient de 1 à 10 nombres finis strictement croissants. Les lignes
+correspondent aux croissances et les cellules aux taux d'actualisation dans
+l'ordre fourni ; les autres hypothèses restent fixes. Chaque cellule indique sa
+valeur intrinsèque et sa marge, ou `INVALID_ASSUMPTIONS` / `OUT_OF_RANGE` si le
+calcul est impossible. Cette analyse locale de sensibilité ne certifie pas les
+entrées et ne constitue pas un signal de transaction.
+
+**Limites bloquantes pour la V1 complète :** chiffres manuels non datés et non certifiés ; ingestion SEC et analyse historique limitées ; pas de suivi de portefeuille ni d'ordres PAPER. L'interface ne donne aucun signal d'achat automatisé.
 
 ## Import d'un fichier SEC Company Facts
 
@@ -39,3 +48,650 @@ python3 -m buffettvalue.sec_download --cik 320193 --as-of 2026-06-30
 ```
 
 Le CIK 320193 correspond à Apple Inc. Le fichier est enregistré dans `data/sec/` ; aucune clé API ni source payante n'est nécessaire. La collecte est déclenchée à la demande, sans rafraîchissement intensif. **Ne pas versionner les fichiers SEC téléchargés**. L'analyse reste `RESEARCH_ONLY`, sans prix certifié ni ordre PAPER.
+
+## Recherche historique locale
+
+`buffettvalue.research.backtest` combine un document Company Facts fourni localement,
+des observations de prix USD et des hypothèses DCF explicites. Les prix doivent être
+strictement chronologiques et positifs. Pour chaque date, seuls les dépôts jusqu'à la
+veille sont utilisés : la date SEC ne précise pas l'heure de disponibilité. Le score
+qualité va de 0 à 6 : un point par année de FCF positif sur cinq exercices consécutifs,
+et un point si le FCF du dernier exercice dépasse celui du premier. Un historique
+insuffisant ou discontinu ne produit aucun score. Le bloc `resilience` décrit ces mêmes cinq exercices : moyenne, médiane, minimum et maximum du FCF en USD, nombre d’exercices à FCF nul ou négatif et plus longue séquence consécutive de tels exercices. Ces statistiques descriptives ne modifient pas le score ni le filtre ; une valeur FCF invalide rend le score indisponible (`INVALID_FCF`). Les cinq périodes doivent se suivre sans jour manquant entre deux exercices ; cette exigence s'applique aussi au FCF moyen sur cinq ans. Les périodes annuelles qui se chevauchent sont exclues lorsque les faits ne permettent pas de les départager, même si une période concurrente ne contient qu’un seul des deux faits ou contient des valeurs contradictoires ; une date de début manquante, invalide ou postérieure à la fin exclut aussi toute période connue contenant sa date de fin tant que ce fait reste non résolu ; un ancien exercice peut alors rester visible dans l’historique. Le DCF utilise le dernier FCF,
+les actions publiées et la dette nette USD fournie par l'utilisateur. Pour les actions, un formulaire explicitement indiqué doit être 10-K, 10-K/A, 10-Q ou 10-Q/A. Un fait plus récent d’un autre formulaire rend les actions indéterminées jusqu’à une observation périodique ultérieure ; le score FCF reste indépendant. Les faits simplifiés sans formulaire restent acceptés sans certification.
+
+```python
+from buffettvalue.research import backtest
+result = backtest(company_facts, [
+    {"date": "2024-03-01", "price": 100, "currency": "USD"},
+    {"date": "2025-03-01", "price": 110, "currency": "USD"},
+], growth=0.03, discount=0.10, terminal_growth=0.02,
+   years=10, net_debt_usd=0)
+```
+
+Par défaut, le dernier exercice et la date de référence du nombre d’actions doivent
+chacun dater de 550 jours au maximum à la date du prix. Les paramètres optionnels
+`max_fcf_age_days` et `max_shares_age_days` permettent de modifier ces limites
+(entiers positifs ou nuls, seuil inclus). Le champ `freshness` indique les âges et
+statuts `FRESH`, `STALE`, `MISSING` ou `UNRESOLVED` ; une période annuelle plus récente non résolue (faits incomplets, contradictoires ou incompatibles) supprime le score et le DCF même si un ancien FCF reste visible. Un FCF périmé supprime également le score et le DCF,
+et des actions périmées suppriment le DCF. Un filtre sans score ou DCF ne prend
+pas de décision. Ces contrôles ne certifient pas les données.
+
+Le rendement relie simplement deux observations successives : il ne représente ni
+une stratégie, ni dividendes, frais ou performance investissable. Les prix et la dette
+ne sont pas vérifiés ; les données SEC peuvent être révisées et ne constituent pas une
+archive certifiée point-in-time. Le résultat reste `research_only`,
+`point_in_time_verified=False` et `paper_eligible=False`. Cette fonction n'accède à
+aucun réseau ni base de données et ne convertit pas les devises.
+
+### Évaluation historique d'un filtre de recherche
+
+`screen_backtest` applique, à chaque observation, un seuil de qualité (entier de
+0 à 6) et une marge de sécurité minimale (de 0 inclus à 1 exclu). Elle reprend
+les mêmes données locales et le même décalage de publication que `backtest` :
+
+```python
+from buffettvalue.research import screen_backtest
+result = screen_backtest(company_facts, prices, growth=0.03, discount=0.10,
+                         terminal_growth=0.02, years=10, net_debt_usd=0,
+                         min_quality=5, min_margin=0.2)
+```
+
+`screen_selected` vaut `None` quand le score ou la marge manque, sinon un
+booléen. `selected_intervals` compte les observations sélectionnées ayant un
+prix suivant ; `mean_next_price_return` est la moyenne simple de leurs rendements
+entre prix successifs, ou `None` si aucune n'existe. Le dernier point peut être
+sélectionné mais ne contribue pas à cette moyenne. Les intervalles peuvent avoir
+des durées différentes ; les dividendes, frais, liquidité et biais de sélection
+ne sont pas modélisés. Ce n'est ni un portefeuille ni une performance investissable.
+Les hypothèses et la dette sont fixes sur tout l'historique ; leur disponibilité
+historique n'est pas vérifiée. Résultat strictement réservé à la recherche.
+
+L'option `require_filing_provenance=True` (ou `true` dans le JSON de recherche)
+rend la décision indéterminée si l'un des cinq exercices du score ou le nombre
+d'actions retenu comporte un fait sans numéro de dépôt. Les motifs apparaissent
+dans `screen_reasons` et la même règle s'applique aux scénarios DCF. Les valeurs
+et le score restent visibles pour audit. Cette vérification de présence ne
+certifie ni les données, ni les prix, ni leur disponibilité historique ; elle
+ne vérifie pas non plus la provenance des hypothèses ou de la dette externe.
+
+Le filtre facultatif `max_nonpositive_fcf_streak` limite la plus longue séquence
+d’exercices consécutifs à FCF nul ou négatif parmi les cinq exercices du score.
+Il accepte un entier de 0 à 5, limite incluse, et s’applique aussi aux scénarios
+DCF. Un dépassement apparaît dans `screen_reasons` sous
+`FCF_NONPOSITIVE_STREAK_ABOVE_THRESHOLD` ; un score indisponible laisse la
+décision indéterminée. Sans cette option, les décisions sont inchangées. Ce
+filtre descriptif ne certifie pas les données ni les performances.
+
+L'option `min_positive_fcf_years` exige un nombre minimal d'exercices à FCF
+strictement positif parmi les cinq exercices du score (entier de 0 à 5, seuil
+inclus). Elle s'applique au filtre principal et aux scénarios DCF ; un échec
+apparaît sous `FCF_POSITIVE_YEARS_BELOW_THRESHOLD`. Si le score est indisponible,
+la décision reste indéterminée. Ce seuil est indépendant du point de croissance
+du score et reste réservé à la recherche.
+
+### Ligne de commande de recherche hors ligne
+
+Le même filtre est accessible sans réseau ni base de données :
+
+```bash
+python3 -m buffettvalue.research_cli --company-facts companyfacts.json --input research.json
+```
+
+`research.json` contient `prices` (liste d'objets `date`, `price`, `currency`,
+avec `currency` égal à `USD`), `growth`, `discount`, `terminal_growth`, `years`,
+`net_debt_usd`, `min_quality` et `min_margin`. Les limites facultatives
+`max_fcf_age_days` et `max_shares_age_days` ont les mêmes valeurs par défaut que
+l'API Python. Toutes les hypothèses sont explicites et fixes sur l'historique.
+Le résultat JSON est écrit sur la sortie standard ; les erreurs sont écrites sur
+la sortie d'erreur avec un code de retour 2. Les fichiers et prix fournis ne sont
+pas certifiés : les résultats restent réservés à la recherche, sans ordre.
+
+Les flux opérationnels et investissements du même exercice sont associés uniquement
+si leurs faits retenus partagent un numéro de dépôt (`accn`) lorsqu'il est fourni.
+Une révision partielle peut donc exclure cet exercice jusqu'à ce que les deux faits
+proviennent d'un même dépôt. Si les deux faits ne comportent aucun numéro de dépôt,
+leur rapprochement reste accepté pour les fichiers locaux simplifiés, sans vérification
+de provenance, uniquement si leurs dates de dépôt sont identiques. Une date identique
+ne prouve pas qu'ils proviennent du même dépôt ; le résultat reste réservé à la recherche.
+Un doublon sans numéro ne suffit pas à rapprocher des faits lorsque l'un des deux
+comporte aussi un numéro de dépôt : dans ce cas, un numéro commun est nécessaire.
+Lorsque plusieurs dépôts distincts à la même date contiennent chacun les deux
+faits, même avec des valeurs identiques, leur ordre est inconnu : l'exercice est
+non résolu jusqu'à une révision ultérieure permettant d'identifier un seul dépôt.
+La même règle s'applique au nombre d'actions pour une date de référence donnée,
+y compris lorsque les faits proviennent des taxonomies DEI et US-GAAP : des
+dépôts distincts le même jour rendent les actions non résolues, même si les
+valeurs concordent. Le DCF et la sélection sont suspendus ; le score FCF reste
+disponible. Une révision ultérieure unique peut rétablir le DCF.
+
+Un investissement négatif dans le fait le plus récent, ou un FCF dont le calcul
+dépasse la plage numérique, rend l'exercice non résolu. Une valeur antérieure ne
+remplace pas silencieusement cette révision ; score et DCF sont alors suspendus si
+c'est le dernier exercice, jusqu'à disponibilité de faits utilisables.
+
+### Horizon de rendement facultatif
+
+Pour comparer des observations à un horizon plus homogène, fournir ensemble les
+entiers `forward_days` (strictement positif) et `max_forward_delay_days` (positif
+ou nul) à `screen_backtest` ou dans le JSON de recherche. Pour chaque date, le
+rendement utilise le premier prix observé à partir de la date cible, au plus tard
+`max_forward_delay_days` jours après celle-ci. `forward_date` et `forward_return`
+valent `null` si aucun prix ne respecte ce délai. La moyenne `mean_forward_return`
+ne comprend que les observations sélectionnées avec un prix admissible ;
+`selected_without_forward_return` compte les sélections exclues, y compris en fin
+d'échantillon. `mean_next_price_return` vaut alors `null`. Sans ces paramètres,
+le comportement et la moyenne entre prix successifs restent inchangés.
+
+Les prix futurs servent uniquement au calcul du rendement, jamais à la sélection.
+Les fenêtres peuvent se chevaucher et la disponibilité des prix peut biaiser la
+moyenne ; les dividendes, frais et fractionnements ne sont pris en compte que
+si leurs options respectives sont fournies. Aucune transaction n’est modélisée.
+
+### Comparaison facultative à un indice
+
+Le paramètre `benchmark_prices` de `screen_backtest`, également accepté dans le
+JSON de recherche, contient une liste locale d'observations `date`, `price` et
+`currency` (`USD`), strictement chronologiques et de prix positifs. Pour chaque
+intervalle de prix de l'action, le rendement de l'indice utilise exactement les
+mêmes dates de début et de fin, y compris avec l'horizon facultatif ; aucune
+interpolation n'est effectuée. `benchmark_return` et `excess_return` sont `null`
+si une date manque. La section `screen.benchmark` donne les moyennes de rendement
+de l'action, de l'indice et de leur différence sur les seuls intervalles sélectionnés
+et appariés, ainsi que les nombres d'intervalles appariés et non appariés. Les
+sélections sans rendement de l'action ne sont pas comptées dans ces deux nombres.
+Une liste vide est admise et indique une absence de couverture. Les données et la
+comparabilité de l'indice ne sont pas vérifiées ; les résultats restent des
+observations de recherche, sans dividendes, frais ni stratégie investissable.
+
+Les comparaisons au benchmark des intervalles sélectionnés, rejetés et
+sélectionnés sans chevauchement exposent également les distributions des
+rendements de l'action, de l'indice et de leur différence. Elles portent toutes
+sur les mêmes intervalles appariés que les moyennes ; les nombres positifs,
+nuls et négatifs de la distribution de différence indiquent respectivement les
+surperformances, égalités et sous-performances observées. Les intervalles sans
+indice sont exclus, et un échantillon vide produit des bornes et une médiane
+`null`. Ces écarts de prix descriptifs ne corrigent pas les biais d'échantillon.
+
+Un nombre d’actions le plus récent nul, négatif ou contradictoire est signalé
+`UNRESOLVED` : aucun ancien nombre ne le remplace silencieusement. Le DCF et
+la décision du filtre restent suspendus jusqu’à une correction utilisable. La
+date de dépôt est toujours décalée d’un jour dans la recherche historique ;
+le score de qualité FCF reste disponible indépendamment des actions.
+
+Une révision numérique invalide (valeur absente, non numérique ou non finie) d'un
+flux annuel ou du nombre d'actions est également signalée `UNRESOLVED`. Une valeur
+antérieure n'est pas utilisée à sa place ; une correction ultérieure peut rétablir
+le calcul après le décalage habituel d'un jour. Ces contrôles ne certifient pas les
+données fournies localement.
+
+Une date de début absente ou invalide sur un flux annuel 10-K/10-K/A est
+également considérée comme non résolue pour sa date de fin. Elle bloque le FCF
+correspondant si elle est au moins aussi récente que la dernière version annuelle
+valide ; une correction annuelle déposée plus tard peut rétablir le calcul. Une
+date de fin plus récente non résolue suspend ainsi le score et le DCF, après le
+décalage habituel d'un jour. Les faits de durée valide mais non annuelle restent
+exclus de l'historique annuel.
+
+### Dette nette datée facultative
+
+Pour éviter d'appliquer une seule dette à toutes les dates, `backtest` et
+`screen_backtest` acceptent `net_debt_history`, également disponible dans le JSON
+CLI : une liste chronologique stricte d'objets comme
+`{"available_date":"2026-02-15","net_debt_usd":100,"currency":"USD"}`.
+Les valeurs peuvent être négatives (trésorerie nette). Une observation utilise la
+valeur dont la date de disponibilité est la plus récente **avant** la date du prix ;
+le jour même est exclu, comme pour les dépôts SEC. Avant la première disponibilité,
+ou avec une liste vide, le DCF et la décision du filtre sont absents. Chaque
+observation affiche la valeur et sa date ou le statut `MISSING`. La valeur requise
+`net_debt_usd` reste une hypothèse fixe utilisée uniquement lorsque l'historique
+est omis. Le paramètre facultatif `max_net_debt_age_days` (entier positif ou nul) impose
+un âge maximal inclus, calculé depuis la date de disponibilité jusqu'à la date
+du prix. Une dette `STALE` reste visible avec son `age_days`, mais suspend le DCF
+et la décision du filtre jusqu'à une observation récente. Ce paramètre exige un
+historique ; sans lui, aucune limite n'est appliquée. Une date de disponibilité
+n'est pas nécessairement la date économique du bilan : ce contrôle ne certifie
+pas la fraîcheur réelle de la dette. Dates et montants
+restent non vérifiés ; croissance et autres hypothèses restent fixes et tous les
+résultats restent réservés à la recherche.
+
+La section `screen.coverage` compte toutes les observations sélectionnées, rejetées
+ou indécidables, ainsi que les sélections sans rendement disponible. La section
+`screen.non_overlapping` fournit une seconde moyenne descriptive : elle retient
+chronologiquement le premier intervalle sélectionné avec rendement disponible,
+puis le premier dont le début est égal ou postérieur à la fin du précédent. Les
+intervalles sélectionnés qui se chevauchent sont comptés dans
+`skipped_overlapping_intervals` ; ceux sans rendement ne bloquent pas les suivants.
+Les résultats habituels restent inchangés. Avec un indice, les moyennes de cette
+section utilisent uniquement les intervalles retenus avec les deux dates d'indice ;
+les intervalles sans indice sont comptés séparément. Ce filtrage ne corrige pas les
+biais de disponibilité et ne représente pas une stratégie ou un portefeuille.
+
+### Dette nette issue des faits SEC (optionnelle)
+
+Pour une approximation fondée sur le bilan SEC, ajouter `"net_debt_source": "SEC"`
+aux paramètres de recherche ou au JSON CLI. Le calcul utilise exclusivement les
+faits instantanés USD `LongTermDebtCurrent`, `LongTermDebtNoncurrent` et
+`CashAndCashEquivalentsAtCarryingValue` : dette courante plus dette non courante
+moins trésorerie. Les trois valeurs doivent être non négatives, porter sur la
+même date de bilan et partager un numéro de dépôt 10-K ou 10-Q. Une composante
+absente, invalide, contradictoire ou issue d'une révision partielle rend la dette
+`UNRESOLVED` et suspend le DCF, sans revenir silencieusement à un bilan antérieur.
+Si des emprunts à court terme ou des dettes de location financière sont publiés
+sous les tags `ShortTermBorrowings`, `ShortTermDebtCurrent`,
+`FinanceLeaseLiabilityCurrent` ou `FinanceLeaseLiabilityNoncurrent`, le DCF est
+suspendu sauf si les valeurs les plus récentes sont nulles et rattachées au même
+dépôt. Leur addition pourrait compter deux fois une dette déjà incluse. Le champ
+`reason` indique `UNMODELED_DEBT_COMPONENT` et `component` nomme le tag concerné.
+La même règle s'applique aux agrégats `DebtCurrent`, `LongTermDebt`,
+`LongTermDebtAndFinanceLeaseObligationsCurrent`,
+`LongTermDebtAndFinanceLeaseObligationsNoncurrent` et
+`LongTermDebtAndCapitalLeaseObligations` : leur périmètre peut recouper les
+composantes de la formule et ne peut pas être déduit automatiquement.
+Un bilan plus récent contenant uniquement une telle composante suspend aussi le
+calcul. Si un tag de dette non modélisée a déjà été publié pour un bilan
+antérieur, son omission du bilan retenu suspend également le calcul, même si sa
+dernière valeur était nulle ; une valeur nulle dans le même dépôt que les trois
+composantes permet de reprendre le calcul. L'absence de ces tags ne prouve pas
+l'absence d'autres dettes.
+Les dépôts du jour du prix sont exclus. L'option est incompatible avec
+`net_debt_history` ; `net_debt_usd` reste requis pour compatibilité mais n'est
+pas utilisé dans ce mode. `max_net_debt_age_days`, si fourni, mesure l'âge depuis
+la date du bilan et suspend le DCF au-delà du seuil inclus.
+
+Cette formule volontairement limitée ne couvre pas toutes les structures de dette,
+les équivalents de trésorerie ou variantes de tags ; l'absence d'un tag ne signifie
+pas une valeur nulle. Elle ne certifie ni l'exhaustivité ni la disponibilité
+historique des données et reste strictement réservée à la recherche.
+
+Lorsque le calcul est disponible, `components_usd` expose les trois montants
+retenus par tag et `reported_zero_unmodeled_components` les tags supplémentaires
+effectivement déclarés à zéro dans le même dépôt. Les tags absents de cette liste
+ne sont pas supposés nuls. Ces éléments, avec la date et le numéro de dépôt,
+permettent de rapprocher la dette nette du pont entre valeur d'entreprise et valeur
+des actions dans le DCF. Ils restent visibles si la dette devient périmée ; aucune
+preuve de rapprochement n'est émise pour une dette non résolue.
+
+La section `screen.rejected` décrit aussi les observations pour lesquelles le filtre
+renvoie explicitement `false` : nombre d'intervalles avec rendement, nombre sans
+rendement et moyenne des rendements. Elle utilise les mêmes dates de rendement
+que les sélections, y compris l'horizon facultatif. Les observations indécidables
+n'appartiennent à aucun des deux groupes. Avec un indice, `rejected.benchmark`
+indique les intervalles appariés ou sans indice et les moyennes sur les seuls
+intervalles appariés. Les fenêtres peuvent se chevaucher et les groupes peuvent
+couvrir des dates différentes : ces moyennes ne démontrent pas l'effet causal du
+filtre ni une performance investissable.
+
+### Hypothèses DCF datées facultatives
+
+`assumptions_history` permet de fournir à `backtest`, `screen_backtest` ou dans le
+JSON CLI une liste strictement chronologique, par exemple :
+
+```json
+[{"available_date":"2026-02-15", "growth":0.03, "discount":0.10,
+  "terminal_growth":0.02, "years":10}]
+```
+
+Chaque observation utilise les hypothèses dont la date de disponibilité est la
+plus récente strictement avant celle du prix. Avant la première date, ou si la
+liste est vide, le DCF et la décision sont absents ; les hypothèses fixes requises
+ne servent pas de remplacement. `dcf_assumptions` expose les hypothèses utilisées
+et leur date. Sans cet historique, le comportement antérieur reste inchangé.
+Les hypothèses fixes restent requises et validées pour compatibilité. Les dates et
+hypothèses fournies ne sont pas vérifiées : ce résultat reste réservé à la recherche
+et ne constitue pas une archive certifiée ni une autorisation d'ordre.
+
+Chaque observation expose `dcf_blockers`, les causes simultanées qui empêchent le
+calcul (FCF, actions, dette ou hypothèses absents, périmés ou non résolus).
+Le filtre expose aussi `screen_reasons` : causes d'absence de score ou de DCF,
+seuils non atteints, ou valeur intrinsèque non positive. Une sélection a une liste
+vide. Plusieurs raisons peuvent coexister, y compris lorsqu'une autre entrée rend
+la décision indécidable. `screen.reason_counts` compte les observations portant
+chaque raison ; ces nombres ne sont donc pas exclusifs et ne s'additionnent pas
+nécessairement au nombre d'observations. Ces diagnostics ne certifient pas les
+entrées ni la qualité du filtre.
+
+Le paramètre facultatif `max_assumptions_age_days` limite l'âge des hypothèses
+DCF datées ; il exige `assumptions_history` et un entier positif ou nul. L'âge est
+calculé depuis `available_date` jusqu'à la date du prix, avec un seuil inclus.
+Les hypothèses périmées restent visibles avec le statut `STALE` et leur `age_days`,
+mais le DCF et la décision du filtre sont suspendus jusqu'à une nouvelle hypothèse
+disponible. Le jour de disponibilité reste exclu. Sans limite, les hypothèses
+datées restent disponibles sans expiration. Cette limite mesure l'âge déclaré,
+sans vérifier la qualité ou la disponibilité historique des hypothèses.
+
+Les numéros de dépôt connus utilisés pour rapprocher les flux annuels ou les
+composantes de dette doivent aussi porter la même date de dépôt. Un numéro
+de dépôt annuel mal formé rend la révision concernée non résolue, sans retour
+automatique à une valeur antérieure. Le décalage d’un jour et la suspension
+du DCF et du filtre continuent de s’appliquer dans la recherche historique.
+
+Pour la dette SEC, chaque fait retenu à la dernière date de dépôt doit porter
+un numéro de dépôt non vide, y compris les doublons de même valeur ; un doublon
+sans provenance rend le bilan non résolu. Le nombre d'actions est un fait
+instantané : une période `start` ou un numéro de dépôt fourni mais mal formé
+rend la dernière observation non résolue. Les fichiers simplifiés sans numéro
+de dépôt restent admis pour les actions. Une correction ultérieure peut rétablir
+le DCF ; le score FCF reste indépendant des actions et de la dette.
+Plusieurs dépôts de dette complets à la même date rendent également le bilan non
+résolu, même si leurs valeurs concordent : aucun dépôt unique ne peut être attribué.
+
+Un fait de dette SEC portant une date `start` n'est pas un fait instantané valide.
+S'il appartient au dernier bilan ou à sa dernière révision, la dette devient
+`UNRESOLVED` et suspend le DCF et le filtre jusqu'à une correction complète.
+De même, un fait de dette ou d'une composante non modélisée issu d'un formulaire
+autre que 10-K, 10-K/A, 10-Q ou 10-Q/A ne peut pas être ignoré s'il concerne
+le dernier bilan ou sa dernière révision ; la dette reste non résolue jusqu'à
+une correction périodique complète. Le décalage de publication s'applique aussi.
+
+Chaque FCF annuel expose `accession`, le numéro de dépôt commun aux deux flux,
+ou `null` si les deux faits simplifiés sont sans numéro. Les actions exposent
+`accessions` pour les numéros connus des observations retenues et
+`provenance_complete`, faux si l'une d'elles ne porte pas de numéro. Ces champs
+permettent de retracer les entrées sans certifier leur provenance. Un numéro
+annuel composé uniquement d'espaces est invalide et rend la dernière révision
+non résolue ; une correction ultérieure peut rétablir le score et le DCF après
+le décalage d'un jour.
+
+### Sensibilité DCF facultative
+
+`dcf_scenarios` accepte de 1 à 20 scénarios nommés, aussi bien dans les fonctions
+Python que dans le JSON CLI, par exemple :
+
+```json
+[{"name":"prudent", "growth":0.01, "discount":0.12,
+  "terminal_growth":0.01, "years":10}]
+```
+
+Chaque observation expose pour chaque scénario ses hypothèses et son DCF, calculé
+avec les mêmes FCF, actions, dette et cours que le DCF principal. Les scénarios sont
+suspendus lorsque les entrées communes sont bloquées, notamment en cas de données périmées ou
+d'hypothèses datées manquantes. Ils ne modifient ni la décision du filtre ni ses
+statistiques. Ces hypothèses fixes sont appliquées rétrospectivement : leur
+existence ou disponibilité historique n'est pas vérifiée. Elles illustrent une
+sensibilité, pas une prévision, et restent réservées à la recherche.
+
+Chaque observation expose aussi `dcf_scenario_range` : les nombres de scénarios
+disponibles, bloqués et hors plage numérique, ainsi que les valeurs intrinsèques
+par action minimale et maximale parmi les seuls scénarios disponibles. Les listes
+`minimum_scenarios` et `maximum_scenarios` conservent tous les noms à égalité ;
+sans scénario disponible, les bornes sont `null` et les listes vides. Cette plage
+dépend uniquement des scénarios fournis, ne comprend pas implicitement le DCF
+principal et ne modifie pas la sélection. Elle ne représente ni une prévision ni
+un intervalle de confiance.
+
+Le filtre expose aussi `screen_selected` pour chaque scénario et un tableau
+`scenario_screens` : nombres de décisions sélectionnées, rejetées et
+indécidables, intervalles sélectionnés avec ou sans rendement et moyenne des
+rendements disponibles. Il utilise les mêmes seuils, fenêtre et horizon que le
+filtre principal. Les intervalles peuvent se chevaucher ; la moyenne ne décrit
+pas une performance investissable. Ces résultats ne changent pas le filtre principal.
+
+Le résultat DCF inclut une décomposition vérifiable : `projections` présente le
+FCF projeté et sa valeur actualisée pour chaque année ; `forecast_present_value`
+est leur somme. `terminal_value` et `terminal_present_value` montrent la valeur
+terminale avant et après actualisation. `enterprise_value` additionne les deux
+valeurs actualisées, puis `equity_value` déduit la dette nette (une valeur négative
+représente une trésorerie nette). Ces montants utilisent la même devise que les
+entrées ; ils ne certifient ni les hypothèses ni les données. Cette décomposition
+est aussi disponible dans les DCF et scénarios du backtest de recherche.
+`terminal_share_of_enterprise_value` mesure la part de la valeur d'entreprise
+attribuée à la valeur terminale actualisée, avant déduction de la dette nette.
+Une part élevée indique une forte dépendance aux hypothèses au-delà de l'horizon
+explicite ; elle ne constitue pas un score ni une décision. Elle vaut `null`
+si le FCF initial ou la valeur d'entreprise n'est pas positif.
+
+Si un DCF dépasse la plage numérique, l'observation conserve ses données et son
+score qualité mais son DCF et la décision du filtre sont absents ;
+`dcf_blockers` et `screen_reasons` indiquent `DCF_OUT_OF_RANGE`. Les autres
+observations restent calculables. Chaque scénario indique `status` : `AVAILABLE`,
+`BLOCKED` si les entrées communes sont indisponibles, ou `OUT_OF_RANGE` si son propre
+calcul dépasse la plage numérique. Un scénario hors plage ne modifie ni le DCF
+principal ni la décision du filtre ; inversement, un dépassement numérique du DCF
+principal ne bloque pas un scénario calculable. Les hypothèses invalides restent des erreurs
+d'entrée et ne sont pas transformées en observations indécidables.
+
+### Fenêtre d'évaluation facultative
+
+`screen_backtest` et le JSON CLI acceptent `evaluation_start` et `evaluation_end`
+(dates ISO inclusives, chacune facultative). Seuls les prix compris dans cette
+fenêtre participent aux observations et aux statistiques. Les rendements, y
+compris ceux à horizon fixe et ceux de l'indice, ne peuvent pas utiliser un prix
+postérieur à la fin de la fenêtre. Il faut au moins deux prix dans la fenêtre ;
+la série complète doit rester valide et strictement chronologique. Les faits SEC
+et hypothèses datées antérieurs restent utilisables selon leurs règles habituelles.
+La fenêtre appliquée est indiquée dans `evaluation_window`. Sans fenêtre, le
+comportement existant est conservé. Choisir une fenêtre ne vérifie pas les données
+ni ne supprime les biais de sélection ; les résultats restent de la recherche.
+
+### Délai de publication SEC configurable
+
+`sec_filing_lag_days` permet de choisir un délai conservateur en jours calendaires
+pour `backtest`, `screen_backtest` et le JSON CLI. Il doit être un entier d'au
+moins 1 et vaut 1 par défaut. À une date de prix donnée, les faits SEC déposés
+jusqu'à la date du prix moins ce délai, incluse, sont utilisés pour les flux,
+les actions et, si sélectionnée, la dette SEC. Par exemple, avec un délai de 3
+jours, un dépôt du 15 février devient utilisable le 18 février. Les historiques
+fournis séparément de dette et d'hypothèses conservent leur propre règle : leur
+jour de disponibilité est exclu. Le délai ne vérifie pas l'heure de publication,
+les révisions historiques ou la disponibilité des autres entrées ; les résultats
+restent réservés à la recherche et ne permettent aucun ordre.
+
+Une date de dépôt absente ou invalide sur un fait utilisé ne permet pas de le
+situer dans le temps : l'analyse échoue avec une erreur plutôt que d'utiliser
+silencieusement une valeur plus ancienne. Une date de fin absente ou invalide
+fait également échouer l'analyse dès que son dépôt est inclus dans la date de
+référence ; avant cette date, le fait futur est ignoré. Ces contrôles s'appliquent
+aux flux annuels, aux actions et, lorsqu'elle est demandée, à la dette SEC. Un
+fichier invalide doit être corrigé ou remplacé ; même corrigées, les données ne
+sont pas certifiées et restent réservées à la recherche.
+
+Une date de fin postérieure à la date de dépôt est également rejetée dès que
+ce dépôt entre dans la date de référence. Elle ne peut donc pas masquer une
+révision invalide en laissant apparaître une ancienne valeur comme actuelle.
+
+### Croissance implicite du cours
+
+Chaque observation de `backtest` avec un DCF disponible comprend `implied_growth` :
+la croissance annuelle constante du FCF qui reproduit le cours dans le même modèle,
+avec les mêmes actions, dette, horizon, taux d'actualisation et croissance terminale.
+La recherche est bornée entre -99 % et +100 % par an ; `BELOW_RANGE` et
+`ABOVE_RANGE` signalent un cours hors de cette plage, `NONPOSITIVE_FCF` un FCF
+initial non positif, et `OUT_OF_RANGE` un calcul numérique impossible. Le champ
+vaut `null` lorsque le DCF est bloqué. Cette inversion est une illustration des
+hypothèses du modèle, pas une prévision ; elle ne modifie pas la sélection du filtre
+et n'utilise aucun cours futur. Les résultats restent réservés à la recherche.
+
+### Base de FCF sur cinq ans
+
+L'option `fcf_basis: "five_year_average"`, acceptée par `backtest`,
+`screen_backtest` et le JSON CLI, remplace le dernier FCF par la moyenne
+arithmétique des cinq derniers FCF annuels consécutifs disponibles à chaque
+observation. Le même montant sert au DCF principal, aux scénarios et à la
+croissance implicite. `fcf_basis` dans chaque observation indique le montant
+USD et les dates de fin des exercices utilisés. Sans cinq exercices consécutifs
+utilisables, le DCF et la décision sont suspendus avec le diagnostic
+`FCF_BASIS_UNAVAILABLE` ; les contrôles de fraîcheur et de provenance habituels
+s'appliquent aussi. La valeur par défaut `latest` conserve le comportement
+existant. Cette moyenne historique ne garantit pas la normalisation économique
+des flux et les résultats restent non certifiés et réservés à la recherche.
+
+L'option `fcf_basis: "five_year_median"` utilise, dans les mêmes interfaces,
+la médiane des cinq derniers FCF annuels consécutifs. Elle réduit l'influence
+d'une valeur extrême unique sur la base de valorisation, sans éliminer les
+biais ni garantir un flux normalisé. Les mêmes contrôles de disponibilité,
+fraîcheur et provenance s'appliquent ; la base alimente le DCF principal,
+les scénarios et la croissance implicite. Les résultats restent non certifiés
+et réservés à la recherche.
+
+L'option `fcf_basis: "five_year_minimum"` utilise le plus faible des cinq
+FCF annuels consécutifs disponibles à la date d'observation, y compris s'il
+est nul ou négatif. Elle applique les mêmes contrôles et alimente les mêmes
+calculs que la médiane. C'est un scénario fondé sur le passé, pas une borne
+garantie des flux futurs ; les données et résultats restent réservés à la
+recherche.
+
+Les sections `screen`, `screen.rejected`, `screen.non_overlapping` et chaque
+élément de `scenario_screens` exposent aussi `return_distribution` : nombre
+d'intervalles, minimum, médiane, maximum et nombres de rendements négatifs,
+nuls et positifs. La médiane est la moyenne des deux valeurs centrales lorsque
+le nombre d'intervalles est pair. Les observations sans rendement sont exclues ;
+pour un échantillon vide, les trois valeurs sont `null` et les nombres sont nuls.
+Ces statistiques utilisent les mêmes intervalles et le même horizon que chaque
+section. Elles décrivent les prix fournis, sans corriger les chevauchements,
+dividendes, frais ou biais de sélection.
+
+### Distributions en espèces dans la recherche
+
+Le filtre hors ligne accepte facultativement `cash_distributions`, une liste locale
+strictement chronologique d'objets `{"date": "2024-06-01", "amount": 0.25,
+"currency": "USD"}`. La date est la date ex-dividende et le montant est en USD
+par action. Pour chaque intervalle de prix disponible, le résultat supplémentaire
+`cash_distribution_return` ajoute les distributions dont la date est strictement
+postérieure au début et antérieure ou égale à la fin : `(prix final - prix initial +
+somme des distributions) / prix initial`. Les moyennes et distributions des
+intervalles sélectionnés et rejetés figurent dans `screen.cash_distribution_returns`.
+La série vide signifie explicitement aucune distribution ; son omission conserve
+la sortie historique. Utiliser des prix non ajustés pour les dividendes, des montants
+compatibles avec les éventuels ajustements de fractionnement, et une série complète :
+aucune de ces conditions n'est vérifiée. Les distributions ne sont pas réinvesties ;
+impôts et frais sont ignorés. Les résultats restent non certifiés et réservés à la
+recherche ; les comparaisons au benchmark existantes restent fondées sur les prix.
+
+La section `screen.calendar_year_cohorts` ventile les observations par année
+civile de décision. Pour les décisions sélectionnées et rejetées, elle indique le
+nombre d'observations, celles sans rendement, le rendement moyen et sa distribution ;
+les décisions indécidables sont comptées séparément. Le rendement utilise le même
+horizon et la même fenêtre que le filtre principal, même si sa date finale tombe
+l'année suivante. Ces cohortes décrivent les rendements de prix avant coûts et
+distributions ; les fenêtres peuvent se chevaucher et les petits échantillons ou
+les données manquantes peuvent rendre la comparaison trompeuse. Ce n'est pas une
+performance investissable.
+
+### Sensibilité aux coûts hypothétiques
+
+`screen_backtest` et le JSON CLI acceptent `one_way_cost_bps`, un coût par
+transaction en points de base, compris entre 0 inclus et 10 000 exclu. Pour
+chaque intervalle disponible, `cost_adjusted_return` applique ce coût au prix
+d'entrée et au produit de la vente : `(prix final × (1 - coût) + distributions) /
+(prix initial × (1 + coût)) - 1`. Les distributions ne sont incluses que si
+`cash_distributions` est fourni et ne subissent pas de coût de vente. La section
+`screen.cost_sensitivity` résume séparément les intervalles sélectionnés et rejetés.
+L'horizon et la fenêtre d'évaluation existants s'appliquent ; les intervalles sans
+prix final sont exclus. L'option ne modifie ni les décisions ni les statistiques
+existantes, et les comparaisons à l'indice restent avant coûts. Ces intervalles
+indépendants peuvent se chevaucher ; ce calcul simplifié ne modélise ni fiscalité,
+liquidité, frais fixes ni portefeuille, et ne constitue pas un ordre ou une
+performance investissable. Les données restent non certifiées et réservées à la
+recherche.
+
+Pour les faits SEC du même jour, plusieurs numéros d'accès sans ordre temporel
+fiable ne sont pas assemblés si une déclaration concurrente ne contient qu'une
+partie des éléments nécessaires. Le FCF ou la dette nette reste alors non résolu
+jusqu'à une déclaration ultérieure cohérente. Chaque FCF annuel expose aussi
+`provenance_complete` : `false` signale qu'au moins un fait retenu n'a pas de
+numéro d'accès, même si un autre fait identique en possède un. Ces contrôles ne
+certifient pas les données ni leur disponibilité historique.
+
+Le score qualité calculable expose `evidence` : les cinq exercices utilisés,
+leurs FCF, dates de dépôt, numéro d'accès et indicateur de provenance disponibles,
+ainsi que `positive_fcf_point` pour chaque exercice. `growth_point` indique le
+point attribué lorsque le dernier FCF dépasse le premier. La somme de ces points
+reconstitue le score ; aucune preuve de score n'est émise lorsque celui-ci est
+indisponible. Les dates suivent le délai SEC appliqué à chaque observation ; elles
+ne certifient pas les faits ni leur disponibilité historique.
+
+### Baisse maximale observée
+
+L'option booléenne `observed_drawdown` de `screen_backtest` et du JSON CLI
+ajoute `observed_max_drawdown` à chaque observation ayant un rendement disponible.
+Elle mesure la plus forte baisse entre un sommet et un cours ultérieur parmi les
+prix fournis, début et fin de l'intervalle inclus. Une valeur de zéro signifie
+qu'aucune baisse n'a été observée ; une absence de cours final produit `null`.
+La section `screen.observed_drawdown` présente séparément les distributions des
+intervalles sélectionnés et rejetés. Les décisions indécidables sont exclues.
+La fenêtre et l'horizon existants s'appliquent, sans changer les décisions ni les
+rendements. Les cours intermédiaires ne servent qu'au diagnostic après décision.
+Les observations clairsemées peuvent masquer des baisses, et les prix doivent
+être comparables (notamment après fractionnement). Dividendes, frais et liquidité
+sont exclus ; cette mesure ne décrit pas le risque d'un portefeuille et reste
+réservée à la recherche non certifiée.
+
+### Rendements annualisés descriptifs
+
+L'option booléenne `annualized_returns` de `screen_backtest` et du JSON CLI
+ajoute à chaque observation `annualized_return` : durée en jours calendaires,
+rendement de prix annualisé et statut. La formule est `(prix final / prix initial)
+** (365 / durée) - 1`, avec les mêmes dates de fin et la même fenêtre que le
+rendement principal. `NO_ENDPOINT` indique l'absence de prix final ; `OUT_OF_RANGE`
+signale un résultat trop grand pour être représenté. La section
+`screen.annualized_returns` présente les distributions des résultats disponibles
+et compte les dépassements séparément pour les décisions sélectionnées et rejetées.
+Les décisions indécidables sont exclues de ces distributions. L'option ne modifie
+ni les décisions ni les autres statistiques.
+
+Cette annualisation extrapole un rendement observé, notamment sur des intervalles
+courts ; elle ne prédit pas un rendement annuel. Les intervalles peuvent se
+chevaucher et les prix sont non certifiés ; distributions, coûts et fiscalité ne
+sont pas inclus. Ce diagnostic reste réservé à la recherche et ne représente pas
+une performance investissable.
+
+### Fractionnements d'actions déclarés localement
+
+L'option `share_splits` de `backtest`, `screen_backtest` et du JSON CLI accepte
+une liste chronologique stricte, par exemple `[{"effective_date":"2026-03-02",
+"ratio":2}]`. Le ratio représente le nombre de nouvelles actions pour une
+ancienne ; un regroupement utilise un ratio inférieur à 1. À chaque date de prix,
+les événements postérieurs à la date de référence des actions SEC et effectifs au
+plus tard ce jour multiplient le nombre d'actions utilisé par le DCF principal,
+les scénarios et la croissance implicite. Les événements futurs ne sont pas utilisés.
+`share_adjustment` expose les actions déclarées, les événements appliqués et le
+nombre ajusté ; le fait SEC original reste inchangé. Un résultat numérique hors
+plage suspend la valorisation et le filtre. L'omission conserve le comportement
+antérieur ; une liste vide indique qu'aucun événement n'a été fourni.
+
+Cette liste locale n'est ni vérifiée ni garantie complète. Elle suppose que le
+nombre d'actions SEC correspond à sa date de référence et n'a pas déjà été ajusté
+pour un événement ultérieur. Les prix et distributions doivent être exprimés par action dans les unités en vigueur
+à leur date, sans ajustement rétrospectif des fractionnements déclarés. Les rendements
+utilisent les ratios effectifs entre le début exclu et la fin incluse ; les distributions
+sont multipliées par le nombre d’actions détenues à leur date. Les rendements
+annualisés, les baisses observées et les comparaisons utilisent aussi ces ratios.
+Les prix de référence restent fournis séparément et doivent être comparables. Elle ne modélise
+pas les émissions, rachats ou autres changements du nombre d'actions. Les résultats
+restent non certifiés et réservés à la recherche.
+
+### Filtre facultatif de dépendance à la valeur terminale
+
+`screen_backtest` et le JSON CLI acceptent `max_terminal_share`, un nombre fini
+entre 0 et 1 inclus. Une valorisation dont la part terminale actualisée dans la
+valeur d'entreprise dépasse ce seuil est rejetée avec le motif
+`TERMINAL_SHARE_ABOVE_THRESHOLD` ; l'égalité est acceptée. Une part indisponible
+rend la décision indéterminée. La règle s'applique aussi indépendamment à chaque
+scénario DCF et à ses statistiques, sans modifier les valorisations. Le seuil
+apparaît dans `screen` et son omission conserve les décisions existantes. Cette
+mesure dépend entièrement des hypothèses du DCF et ne certifie ni les données ni
+les résultats, qui restent réservés à la recherche.
+
+### Régularité des améliorations du FCF
+
+Le bloc `quality.resilience` indique `fcf_improvement_years`, le nombre de hausses
+strictes du FCF entre deux exercices consécutifs parmi les cinq exercices du score
+(de 0 à 4). Une égalité ne compte pas comme une hausse ; une amélioration peut
+partir d'un FCF négatif. Ce diagnostic ne modifie pas le score existant.
+
+L'option `min_fcf_improvement_years` de `screen_backtest` et du JSON CLI accepte
+un entier de 0 à 4, seuil inclus. Une valeur insuffisante rejette la décision avec
+le motif `FCF_IMPROVEMENT_YEARS_BELOW_THRESHOLD` ; elle s'applique également aux
+scénarios DCF. Sans score disponible, la décision reste indéterminée. L'omission
+de l'option conserve les décisions existantes. Ces comparaisons historiques ne
+prévoient pas les flux futurs et restent non certifiées et réservées à la recherche.
+
+Le bloc `resilience` indique aussi `longest_fcf_decline_streak`, le nombre
+maximal de baisses strictes consécutives entre les cinq FCF annuels ; une valeur
+égale interrompt la séquence. Le filtre facultatif `max_fcf_decline_streak`
+accepte un entier de 0 à 4, seuil inclus, dans `screen_backtest` et le JSON CLI.
+Son dépassement fournit le motif `FCF_DECLINE_STREAK_ABOVE_THRESHOLD` et rejette
+également les scénarios DCF. Sans historique suffisant, la décision reste
+indéterminée. Cette mesure descriptive ne modifie pas le score et reste réservée
+à la recherche.
