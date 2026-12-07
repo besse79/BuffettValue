@@ -14,6 +14,7 @@ def evidence(day="2026-12-01", currency="EUR", market_price=10):
         "provider": "Yahoo Finance",
         "source": "MKD_OBSERVED",
         "market_price": market_price,
+        "expected_sessions_after_market": [],
         "quality_status": "staged_unverified",
         "market_date": day,
         "published_at": f"{day}T21:00:00Z",
@@ -28,7 +29,7 @@ def evidence(day="2026-12-01", currency="EUR", market_price=10):
 class PaperPortfolioUnitTests(unittest.TestCase):
     def test_only_staged_fresh_and_published_evidence_is_eligible_for_simulation(self):
         qualify_evidence(evidence(), signal_at="2026-12-01T20:00:00Z",
-                         execution_at="2026-12-02T09:00:00Z")
+                         execution_at="2026-12-01T21:05:00Z")
         bad = evidence()
         bad["quality_status"] = "legacy_unverified"
         with self.assertRaisesRegex(ValueError, "staged_unverified"):
@@ -48,6 +49,11 @@ class PaperPortfolioUnitTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "future or inconsistent"):
             qualify_evidence(future, signal_at="2026-12-02T10:00:00Z",
                              execution_at="2026-12-02T11:00:00Z")
+        stale = evidence("2026-12-01")
+        stale["expected_sessions_after_market"] = ["2026-12-02"]
+        with self.assertRaisesRegex(ValueError, "stale by the instrument calendar"):
+            qualify_evidence(stale, signal_at="2026-12-01T20:00:00Z",
+                             execution_at="2026-12-02T21:05:00Z")
 
     def test_long_size_is_integer_and_capped_by_cash_exposure_and_risk(self):
         quantity = size_long_position(cash_eur=500, equity_eur=500, price=20,
@@ -95,14 +101,14 @@ class PostgresPaperPortfolioTests(unittest.TestCase):
         buy = ledger.apply_fill(
             account_id=account, instrument_id=instrument, side="BUY", quantity=5,
             price="10", currency="EUR", idempotency_key=account + ":BUY",
-            signal_at="2026-12-01T20:00:00Z", executed_at="2026-12-02T09:00:00Z",
+            signal_at="2026-12-01T20:00:00Z", executed_at="2026-12-01T21:05:00Z",
             stop_price="9", evidence=evidence(),
         )
         self.assertEqual(buy["status"], "RECORDED")
         duplicate = ledger.apply_fill(
             account_id=account, instrument_id=instrument, side="BUY", quantity=5,
             price="10", currency="EUR", idempotency_key=account + ":BUY",
-            signal_at="2026-12-01T20:00:00Z", executed_at="2026-12-02T09:00:00Z",
+            signal_at="2026-12-01T20:00:00Z", executed_at="2026-12-01T21:05:00Z",
             stop_price="9", evidence=evidence(),
         )
         self.assertEqual(duplicate["status"], "DUPLICATE")
@@ -115,12 +121,14 @@ class PostgresPaperPortfolioTests(unittest.TestCase):
             equity_eur="499.94", evidence={"source": "MKD", "quality": "staged_unverified"},
         )
         self.assertEqual(first_mark, second_mark)
-        self.assertEqual(ledger.apply_fill(
+        sell_args = dict(
             account_id=account, instrument_id=instrument, side="SELL", quantity=5,
             price="11", currency="EUR", idempotency_key=account + ":SELL",
-            signal_at="2026-12-02T20:00:00Z", executed_at="2026-12-03T09:00:00Z",
+            signal_at="2026-12-02T20:00:00Z", executed_at="2026-12-02T21:05:00Z",
             stop_price=None, evidence=evidence("2026-12-02", market_price=11),
-        )["status"], "RECORDED")
+        )
+        self.assertEqual(ledger.apply_fill(**sell_args)["status"], "RECORDED")
+        self.assertEqual(ledger.apply_fill(**sell_args)["status"], "DUPLICATE")
         with connection.cursor() as cur:
             cur.execute("SELECT cash FROM bv_paper_account WHERE account_id=%s", (account,))
             cash = Decimal(cur.fetchone()[0])
