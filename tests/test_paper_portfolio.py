@@ -1,6 +1,6 @@
 import os
 import unittest
-from datetime import datetime, timezone
+from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal
 from uuid import uuid4
 
@@ -36,10 +36,10 @@ class PaperPortfolioUnitTests(unittest.TestCase):
             qualify_evidence(bad, signal_at="2026-12-01T20:00:00Z",
                              execution_at="2026-12-02T09:00:00Z")
         bad = evidence()
-        bad["fundamentals_filed_at"] = "2026-12-02"
-        with self.assertRaisesRegex(ValueError, "not published"):
+        bad["fundamentals_filed_at"] = "2026-12-01"
+        with self.assertRaisesRegex(ValueError, "before the signal date"):
             qualify_evidence(bad, signal_at="2026-12-01T20:00:00Z",
-                             execution_at="2026-12-02T09:00:00Z")
+                             execution_at="2026-12-01T21:05:00Z")
 
     def test_execution_must_be_after_signal_and_market_not_future_or_stale(self):
         with self.assertRaisesRegex(ValueError, "after the signal"):
@@ -139,6 +139,35 @@ class PostgresPaperPortfolioTests(unittest.TestCase):
         self.assertEqual(trades, 2)
         self.assertEqual(positions, 0)
         self.assertGreater(cash, Decimal("500"))
+
+    def test_concurrent_duplicate_buy_has_one_persistent_fill(self):
+        import psycopg
+        dsn = os.environ["BUFFETT_PAPER_TEST_DSN"]
+        account = "race-" + str(uuid4())
+        instrument = uuid4()
+        with psycopg.connect(dsn) as setup:
+            ledger = PostgresPaperLedger(setup)
+            ledger.initialize()
+            ledger.ensure_account(account)
+
+        def call_fill():
+            with psycopg.connect(dsn) as conn:
+                return PostgresPaperLedger(conn).apply_fill(
+                    account_id=account, instrument_id=instrument, side="BUY", quantity=5,
+                    price="10", currency="EUR", idempotency_key=account + ":BUY",
+                    signal_at="2026-12-01T20:00:00Z", executed_at="2026-12-01T21:05:00Z",
+                    stop_price="9", evidence=evidence(),
+                )["status"]
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            outcomes = list(pool.map(lambda _i: call_fill(), range(2)))
+        self.assertCountEqual(outcomes, ["RECORDED", "DUPLICATE"])
+        with psycopg.connect(dsn) as conn:
+            with conn.cursor() as cur:
+                cur.execute("SELECT count(*) FROM bv_paper_trade WHERE account_id=%s", (account,))
+                self.assertEqual(cur.fetchone()[0], 1)
+                cur.execute("SELECT cash FROM bv_paper_account WHERE account_id=%s", (account,))
+                self.assertLess(Decimal(cur.fetchone()[0]), Decimal("500"))
 
 
 if __name__ == "__main__":
