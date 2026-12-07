@@ -104,6 +104,9 @@ def sec_market_dcf(body: AutomatedSecMarketDCF):
             raise HTTPException(404, "No recent MKD observations")
         quote = market_doc["items"][-1]
         price_day = date.fromisoformat(quote["date"])
+        observed_at = datetime.fromisoformat(quote["observed_at"].replace("Z", "+00:00"))
+        if observed_at.utcoffset() is None or observed_at > now:
+            raise ValueError("invalid MKD observation time")
         if not 0 <= (now.date() - price_day).days <= 4:
             raise HTTPException(404, "MKD observation is stale")
         cutoff = min(now.date() - timedelta(days=1), price_day - timedelta(days=1))
@@ -136,7 +139,7 @@ def sec_market_dcf(body: AutomatedSecMarketDCF):
             # SEC statements and the DCF are in USD. Use the same ECB cutoff
             # path as the existing market DCF endpoint; staged MKD prices stay
             # visibly unverified and research-only.
-            eur_per_usd = to_eur(1, "USD", price_day, now)
+            eur_per_usd = to_eur(1, "USD", price_day, observed_at)
             price_usd = observed_price / float(eur_per_usd)
 
         assumptions = {
@@ -151,7 +154,7 @@ def sec_market_dcf(body: AutomatedSecMarketDCF):
         }
         result = evaluate(assumptions)
         if body.currency == "EUR":
-            intrinsic_eur = float(to_eur(result["intrinsic_per_share"], "USD", price_day, now))
+            intrinsic_eur = float(to_eur(result["intrinsic_per_share"], "USD", price_day, observed_at))
         return {
             **result,
             "instrument_id": str(body.instrument_id),
