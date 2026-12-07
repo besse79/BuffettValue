@@ -1,12 +1,140 @@
 'use client';
 import {useState} from 'react';
-const initial={free_cash_flow:1000000000,growth:.05,discount:.1,terminal_growth:.02,years:10,net_debt:2000000000,shares:500000000,price:25};
-const labels={free_cash_flow:'Flux de trésorerie libre',growth:'Croissance (0,05 = 5 %)',discount:'Actualisation',terminal_growth:'Croissance terminale',years:'Horizon (années)',net_debt:'Dette nette',shares:'Nombre de titres',price:'Cours manuel'};
+
+const initial={
+  free_cash_flow:1000000000, growth:.05, discount:.1, terminal_growth:.02,
+  years:10, net_debt:2000000000, shares:500000000, price:25
+};
+const labels={
+  free_cash_flow:'Flux de trésorerie libre (USD)',
+  growth:'Croissance (0,05 = 5 %)',
+  discount:'Actualisation',
+  terminal_growth:'Croissance terminale',
+  years:'Horizon (années)',
+  net_debt:'Dette nette (USD)',
+  shares:'Nombre de titres',
+  price:'Cours manuel'
+};
+
 export default function Page(){
- const [a,setA]=useState(initial),[sec,setSec]=useState(null),[id,setId]=useState(''),[currency,setCurrency]=useState('EUR'),[result,setResult]=useState(null),[error,setError]=useState(''),[busy,setBusy]=useState(false);
- async function submit(e){e.preventDefault();setBusy(true);setError('');setResult(null);try{
- const {free_cash_flow,shares,...secAssumptions}=a;
- const payload=sec?{...secAssumptions,sec_document:JSON.parse(await sec.text())}:id?{instrument_id:id,currency,assumptions:a}:a;
- const r=await fetch('/api/dcf',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});const d=await r.json();if(!r.ok)throw Error(typeof d.detail==='string'?d.detail:JSON.stringify(d.detail));setResult(d)}catch(e){setError(e.message)}finally{setBusy(false)}}
- return <main><header><h1>BuffettValue</h1><p>V1 · Analyse fondamentale · Recherche uniquement</p></header><section><h2>Valorisation DCF</h2><p>Hypothèses manuelles non certifiées. Aucun ordre PAPER actif.</p><form onSubmit={submit}><label>Fichier SEC Company Facts (facultatif, USD)<input type="file" accept=".json,application/json" onChange={e=>setSec(e.target.files[0]??null)}/></label><label>Identifiant MKD (facultatif)<input disabled={Boolean(sec)} value={id} onChange={e=>setId(e.target.value)}/></label><label>Devise<select disabled={Boolean(sec)} value={sec?"USD":currency} onChange={e=>setCurrency(e.target.value)}><option>EUR</option><option>USD</option></select></label><div className="fields">{Object.keys(a).filter(k=>!sec||!["free_cash_flow","shares"].includes(k)).map(k=><label key={k}>{labels[k]}<input required type="number" step={k==='years'?1:'any'} value={a[k]} onChange={e=>setA({...a,[k]:e.target.value===''?'':Number(e.target.value)})}/></label>)}</div><button disabled={busy}>{busy?'Calcul en cours…':'Calculer'}</button></form>{error&&<p role="alert">{error}</p>}</section>{result&&<section><h2>Résultats</h2><div className="metrics"><article>Valeur intrinsèque<strong>{Number(result.intrinsic_per_share).toFixed(2)}</strong></article><article>Marge de sécurité<strong>{(100*result.margin_of_safety).toFixed(2)} %</strong></article>{result.intrinsic_eur!=null&&<article>Valeur en EUR<strong>{result.intrinsic_eur.toFixed(2)} €</strong></article>}</div>{result.sec&&<p>{result.sec.entity_name} · FCF SEC au {result.sec.fcf.period_end} · Dépôt {result.sec.fcf.accession} · USD</p>}<p>Source : {result.price_source||'hypothèses manuelles'} · Non éligible PAPER</p></section>}<section><h2>Portefeuille PAPER</h2><p>Capital cible : 500 € · Module non disponible</p></section></main>
+  const [a,setA]=useState(initial);
+  const [sec,setSec]=useState(null);
+  const [cik,setCik]=useState('');
+  const [id,setId]=useState('');
+  const [currency,setCurrency]=useState('USD');
+  const [result,setResult]=useState(null);
+  const [error,setError]=useState('');
+  const [busy,setBusy]=useState(false);
+  const automatic=Boolean(cik.trim());
+
+  async function submit(e){
+    e.preventDefault(); setBusy(true); setError(''); setResult(null);
+    try{
+      let payload;
+      if(automatic){
+        payload={
+          cik:Number(cik), instrument_id:id, currency,
+          growth:Number(a.growth), discount:Number(a.discount),
+          terminal_growth:Number(a.terminal_growth), years:Number(a.years)
+        };
+      }else if(sec){
+        const {free_cash_flow,shares,...assumptions}=a;
+        payload={...assumptions,sec_document:JSON.parse(await sec.text())};
+      }else if(id){
+        payload={instrument_id:id,currency,assumptions:a};
+      }else{
+        payload=a;
+      }
+      const response=await fetch('/api/dcf',{
+        method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify(payload)
+      });
+      const data=await response.json();
+      if(!response.ok)throw Error(typeof data.detail==='string'?data.detail:JSON.stringify(data.detail));
+      setResult(data);
+    }catch(err){setError(err.message)}finally{setBusy(false)}
+  }
+
+  const visibleFields=automatic
+    ? ['growth','discount','terminal_growth','years']
+    : Object.keys(a).filter(k=>!sec||!['free_cash_flow','shares'].includes(k));
+
+  return <main>
+    <header>
+      <h1>BuffettValue</h1>
+      <p>Analyse fondamentale · simulation de recherche uniquement</p>
+    </header>
+    <section>
+      <h2>Valorisation DCF</h2>
+      <p className="notice">
+        Les données MKD restent staged_unverified. Le calcul est réservé à la recherche;
+        il n’autorise aucun ordre PAPER ou réel.
+      </p>
+      <form onSubmit={submit}>
+        <fieldset>
+          <legend>SEC et marché</legend>
+          <label>CIK SEC pour récupérer Company Facts automatiquement
+            <input inputMode="numeric" pattern="[0-9]{1,10}" value={cik}
+              onChange={e=>setCik(e.target.value)} placeholder="ex. 320193"/>
+          </label>
+          <label>Identifiant instrument MKD
+            <input value={id} onChange={e=>setId(e.target.value)}
+              placeholder="UUID MKD" required={automatic}/>
+          </label>
+          <label>Devise du cours MKD
+            <select value={currency} onChange={e=>setCurrency(e.target.value)}
+              disabled={Boolean(sec)}>
+              <option>USD</option><option>EUR</option>
+            </select>
+          </label>
+          {!automatic&&<label>Fichier SEC Company Facts (facultatif)
+            <input type="file" accept=".json,application/json"
+              onChange={e=>setSec(e.target.files[0]??null)}/>
+          </label>}
+        </fieldset>
+        <fieldset>
+          <legend>{automatic?'Hypothèses de projection':'Entrées DCF'}</legend>
+          <div className="fields">
+            {visibleFields.map(k=><label key={k}>{labels[k]}
+              <input required type="number" step={k==='years'?1:'any'}
+                value={a[k]}
+                onChange={e=>setA({...a,[k]:e.target.value===''?'':Number(e.target.value)})}/>
+            </label>)}
+          </div>
+        </fieldset>
+        <button disabled={busy||(automatic&&!id.trim())}>
+          {busy?'Chargement des sources…':automatic?'Récupérer SEC + valoriser avec MKD':'Calculer'}
+        </button>
+      </form>
+      {automatic&&<p>Le CIK et l’identifiant MKD doivent désigner la même société. L’application ne déduit pas leur correspondance.</p>}
+      {error&&<p role="alert">{error}</p>}
+    </section>
+    {result&&<section>
+      <h2>Résultats</h2>
+      <div className="metrics">
+        <article>Valeur intrinsèque<strong>{Number(result.intrinsic_per_share).toFixed(2)} {result.currency||'USD'}</strong></article>
+        <article>Marge de sécurité<strong>{result.margin_of_safety==null?'Indisponible':(100*result.margin_of_safety).toFixed(2)+' %'}</strong></article>
+        {result.intrinsic_eur!=null&&<article>Valeur intrinsèque<strong>{Number(result.intrinsic_eur).toFixed(2)} €</strong></article>}
+      </div>
+      {result.sec&&<p>{result.sec.entity_name} · FCF SEC au {result.sec.fcf.period_end}
+        · dépôts {result.sec.fcf.operating_filed}/{result.sec.fcf.capex_filed}
+        · accession {result.sec.fcf.accession||'non fourni'}
+        {result.sec.net_debt&&' · dette nette publiée le '+result.sec.net_debt.filed}</p>}
+      <p>Prix : {result.price_source||'hypothèses manuelles'}
+        {result.price_eur!=null&&' · '+Number(result.price_eur).toFixed(2)+' EUR'}
+        {result.price_provider&&' · fournisseur '+result.price_provider}
+        {result.price_date&&' · séance '+result.price_date}
+        {result.price_quality&&' · qualité '+result.price_quality}
+        {result.published_at&&' · publié '+result.published_at}
+        {result.first_available_at&&' · disponible '+result.first_available_at}
+        {result.observed_at&&' · observé '+result.observed_at}</p>
+      <p>Fondamentaux : {result.fundamentals_source||'hypothèses utilisateur'}
+        {result.fundamentals_as_of&&' · cutoff '+result.fundamentals_as_of}
+        · PAPER éligible : non</p>
+    </section>}
+    <section>
+      <h2>Portefeuille PAPER</h2>
+      <p>Capital cible : 500 € · module non disponible · aucun ordre actif.</p>
+    </section>
+  </main>;
 }
