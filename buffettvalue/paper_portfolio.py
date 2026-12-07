@@ -12,6 +12,8 @@ INITIAL_CASH_EUR = Decimal("500.00")
 MAX_POSITIONS = 5
 MAX_POSITION_EQUITY_FRACTION = Decimal("0.20")
 MAX_TRADE_RISK_FRACTION = Decimal("0.02")
+MIN_BUY_QUALITY_SCORE = 4
+MIN_MARGIN_OF_SAFETY = Decimal("0.25")
 FEE_RATE = Decimal("0.001")
 SLIPPAGE_RATE = Decimal("0.001")
 
@@ -218,7 +220,8 @@ class PostgresPaperLedger:
                 return {"currency": row[0], "initial_cash_eur": str(row[1]), "cash_eur": str(row[2])}
 
     def apply_fill(self, *, account_id, instrument_id, side, quantity, price, currency,
-                   idempotency_key, signal_at, executed_at, stop_price, evidence):
+                   idempotency_key, signal_at, executed_at, stop_price, evidence,
+                   strategy_evidence=None, exit_reason=None):
         if side not in ("BUY", "SELL") or type(quantity) is not int or quantity <= 0:
             raise ValueError("only positive integer long-only fills are supported")
         px = _decimal(price, "price")
@@ -229,8 +232,24 @@ class PostgresPaperLedger:
             raise ValueError("fill and evidence currency mismatch")
         if px != _decimal(evidence["market_price"], "market_price"):
             raise ValueError("fill reference price does not match MKD evidence")
-        if side == "BUY" and (stop_price is None or _decimal(stop_price, "stop_price") >= px):
-            raise ValueError("BUY requires a stop below its reference price")
+        if side == "BUY":
+            if stop_price is None or _decimal(stop_price, "stop_price") >= px:
+                raise ValueError("BUY requires a stop below its reference price")
+            if not isinstance(strategy_evidence, dict):
+                raise ValueError("BUY requires a quality-and-DCF strategy signal")
+            quality = strategy_evidence.get("quality_score")
+            quality_max = strategy_evidence.get("quality_max_score")
+            intrinsic = _decimal(strategy_evidence.get("dcf_intrinsic_value"), "dcf_intrinsic_value")
+            reported_mos = _decimal(strategy_evidence.get("margin_of_safety"), "margin_of_safety")
+            actual_mos = (intrinsic - px) / intrinsic if intrinsic > 0 else Decimal("-1")
+            if type(quality) is not int or quality < MIN_BUY_QUALITY_SCORE or quality_max != 6:
+                raise ValueError("BUY requires quality score of at least 4/6")
+            if intrinsic <= 0 or abs(reported_mos - actual_mos) > Decimal("0.0001") or actual_mos < MIN_MARGIN_OF_SAFETY:
+                raise ValueError("BUY requires a verified DCF margin of safety of at least 25%")
+            if strategy_evidence.get("fundamentals_filed_at") != evidence.get("fundamentals_filed_at"):
+                raise ValueError("strategy fundamentals cutoff does not match provenance")
+        elif exit_reason not in ("STOP", "VALUATION_CONVERGENCE", "QUALITY_TREND_BROKEN"):
+            raise ValueError("SELL requires a documented strategy exit reason")
         fill_price = px * (1 + SLIPPAGE_RATE if side == "BUY" else 1 - SLIPPAGE_RATE)
         notional_eur = fill_price * quantity * fx
         fee_eur = notional_eur * FEE_RATE
@@ -282,7 +301,10 @@ class PostgresPaperLedger:
                      signal_at,executed_at,evidence)
                     VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s::jsonb)""",
                     (account_id,instrument_id,side,quantity,fill_price,fee_eur,currency,idempotency_key,
-                     signal_at,executed_at,json.dumps(evidence,allow_nan=False)))
+                     signal_at,executed_at,json.dumps({
+                         "market": evidence, "strategy": strategy_evidence,
+                         "exit_reason": exit_reason,
+                     },allow_nan=False)))
         return {"status": "RECORDED", "cash_eur": str(new_cash), "fee_eur": str(fee_eur)}
 
     def mark_to_market(self, *, account_id, valuation_date, valuation_at, marks):
