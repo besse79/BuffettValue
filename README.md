@@ -1,32 +1,19 @@
-# BuffettValue — V1 en développement
+# BuffettValue — recherche et valorisation sourcée
 
-## Interface DCF locale (recherche uniquement)
+## DCF en service
 
-Prérequis : Python 3.10+ ; aucune dépendance externe pour le calculateur.
+La page servie exige un CIK SEC, un UUID MKD explicitement rapproché de la même entreprise,
+et des hypothèses de projection saisies sans valeur prédéfinie. Le flux de trésorerie,
+la dette, les actions et le cours doivent venir des sources SEC et MKD avec provenance.
+Les observations MKD staged_unverified restent visibles comme non certifiées et ne
+permettent aucun ordre PAPER ou réel.
 
-```bash
-python3 -m buffettvalue.web --port 8765
-```
+Les API de calcul manuel, MKD seul ou fichier SEC local avec cours saisi sont désactivées.
+L’ancienne interface locale python -m buffettvalue.web et le CLI DCF manuel répondent
+avec un refus; ils ne produisent aucune valorisation faute de provenance des deux sources.
 
-Ouvrir http://127.0.0.1:8765 ; saisir les hypothèses de flux de trésorerie, croissance, actualisation, croissance terminale, dette nette, actions et cours. Le serveur écoute uniquement sur 127.0.0.1.
-
-Mode ligne de commande :
-
-```bash
-python3 -m buffettvalue --input examples/dcf-example.json
-python3 -m unittest discover -s tests -v
-```
-
-Le JSON DCF accepte un objet optionnel `sensitivity`, par exemple
-`"sensitivity": {"growth_rates": [0.03, 0.05, 0.07], "discount_rates": [0.08, 0.10, 0.12]}`.
-Chaque liste contient de 1 à 10 nombres finis strictement croissants. Les lignes
-correspondent aux croissances et les cellules aux taux d'actualisation dans
-l'ordre fourni ; les autres hypothèses restent fixes. Chaque cellule indique sa
-valeur intrinsèque et sa marge, ou `INVALID_ASSUMPTIONS` / `OUT_OF_RANGE` si le
-calcul est impossible. Cette analyse locale de sensibilité ne certifie pas les
-entrées et ne constitue pas un signal de transaction.
-
-**Limites bloquantes pour la V1 complète :** chiffres manuels non datés et non certifiés ; ingestion SEC et analyse historique limitées ; pas de suivi de portefeuille ni d'ordres PAPER. L'interface ne donne aucun signal d'achat automatisé.
+evaluate reste un calculateur interne utilisé par le chemin API SEC + MKD après validation
+des sources; les exemples JSON servent aux tests et ne sont pas des données d'entreprise.
 
 ## Import d'un fichier SEC Company Facts
 

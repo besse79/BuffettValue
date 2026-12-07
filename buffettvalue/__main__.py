@@ -24,32 +24,18 @@ def evaluate(payload):
     return {"mode": "RESEARCH_ONLY", "assumptions": assumptions, **result}
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="BuffettValue V1 offline DCF research (no PAPER orders)")
-    parser.add_argument("--input", required=True, type=Path, help="JSON file containing DCF assumptions")
-    parser.add_argument("--mkd-instrument")
-    parser.add_argument("--currency", choices=["EUR","USD"])
-    args = parser.parse_args(argv)
-    try:
-        payload = json.loads(args.input.read_text(encoding="utf-8"))
-        if args.mkd_instrument:
-            from datetime import datetime, timezone, timedelta
-            from .mkd_observations import observed_history
-            now = datetime.now(timezone.utc)
-            if not args.currency:
-                raise ValueError("DCF assumptions must use the specified price currency")
-            doc = observed_history(args.mkd_instrument,currency=args.currency,start=now.date()-timedelta(days=4),end=now.date()-timedelta(days=1),as_of=now)
-            if not doc["items"]:
-                raise ValueError("no recent MKD observations")
-            row = doc["items"][-1]
-            payload["price"] = float(row["close"])
-            result = {**evaluate(payload),"price_source":"MKD_OBSERVED","price_date":row["date"],"currency":args.currency}
-        else:
-            result = evaluate(payload)
-        print(json.dumps(result, indent=2, sort_keys=True, allow_nan=False))
-    except (OSError, ValueError, TypeError, json.JSONDecodeError, OverflowError, ZeroDivisionError) as exc:
-        print(f"DCF_ERROR: {exc}", file=sys.stderr)
-        return 2
-    return 0
+    parser = argparse.ArgumentParser(
+        description="BuffettValue SEC + MKD sourced DCF only; manual JSON cannot produce valuations"
+    )
+    parser.add_argument("--input", required=True, type=Path, help="Legacy manual assumptions file (rejected)")
+    parser.add_argument("--mkd-instrument", help="Legacy option; manual fundamentals are not accepted")
+    parser.add_argument("--currency", choices=["EUR", "USD"])
+    parser.parse_args(argv)
+    print(
+        "DCF_ERROR: offline/manual valuation is disabled; results require SEC Company Facts and MKD price provenance",
+        file=sys.stderr,
+    )
+    return 2
 
 if __name__ == "__main__":
     raise SystemExit(main())

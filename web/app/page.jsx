@@ -1,24 +1,16 @@
 'use client';
 import {useEffect,useState} from 'react';
 
-const initial={
-  free_cash_flow:1000000000, growth:.05, discount:.1, terminal_growth:.02,
-  years:10, net_debt:2000000000, shares:500000000, price:25
-};
+const initial={growth:'',discount:'',terminal_growth:'',years:''};
 const labels={
-  free_cash_flow:'Flux de trésorerie libre (USD)',
-  growth:'Croissance (0,05 = 5 %)',
-  discount:'Actualisation',
-  terminal_growth:'Croissance terminale',
-  years:'Horizon (années)',
-  net_debt:'Dette nette (USD)',
-  shares:'Nombre de titres',
-  price:'Cours manuel'
+  growth:'Croissance future hypothétique (ex. 5 %)',
+  discount:'Taux d’actualisation (ex. 10 %)',
+  terminal_growth:'Croissance terminale hypothétique (ex. 2 %)',
+  years:'Horizon de projection (années)'
 };
 
 export default function Page(){
   const [a,setA]=useState(initial);
-  const [sec,setSec]=useState(null);
   const [cik,setCik]=useState('');
   const [id,setId]=useState('');
   const [currency,setCurrency]=useState('USD');
@@ -26,7 +18,6 @@ export default function Page(){
   const [error,setError]=useState('');
   const [busy,setBusy]=useState(false);
   const [paperStatus,setPaperStatus]=useState(null);
-  const automatic=Boolean(cik.trim());
 
   useEffect(()=>{
     let active=true;
@@ -41,22 +32,16 @@ export default function Page(){
 
   async function submit(e){
     e.preventDefault(); setBusy(true); setError(''); setResult(null);
+    if(!cik.trim()||!id.trim()){
+      setError('Un CIK SEC et un UUID MKD sont requis pour obtenir des données sourcées.');
+      setBusy(false); return;
+    }
     try{
-      let payload;
-      if(automatic){
-        payload={
-          cik:Number(cik), instrument_id:id, currency,
-          growth:Number(a.growth), discount:Number(a.discount),
-          terminal_growth:Number(a.terminal_growth), years:Number(a.years)
-        };
-      }else if(sec){
-        const {free_cash_flow,shares,...assumptions}=a;
-        payload={...assumptions,sec_document:JSON.parse(await sec.text())};
-      }else if(id){
-        payload={instrument_id:id,currency,assumptions:a};
-      }else{
-        payload=a;
-      }
+      const payload={
+        cik:Number(cik), instrument_id:id, currency,
+        growth:Number(a.growth), discount:Number(a.discount),
+        terminal_growth:Number(a.terminal_growth), years:Number(a.years)
+      };
       const response=await fetch('/api/dcf',{
         method:'POST',headers:{'Content-Type':'application/json'},
         body:JSON.stringify(payload)
@@ -67,9 +52,7 @@ export default function Page(){
     }catch(err){setError(err.message)}finally{setBusy(false)}
   }
 
-  const visibleFields=automatic
-    ? ['growth','discount','terminal_growth','years']
-    : Object.keys(a).filter(k=>!sec||!['free_cash_flow','shares'].includes(k));
+  const visibleFields=['growth','discount','terminal_growth','years'];
 
   return <main>
     <header>
@@ -79,46 +62,37 @@ export default function Page(){
     <section>
       <h2>Valorisation DCF</h2>
       <p className="notice">
-        Les données MKD restent staged_unverified. Le calcul est réservé à la recherche;
-        il n’autorise aucun ordre PAPER ou réel.
+        Aucun résultat n’est calculé sans Company Facts SEC et cours MKD accompagnés de leur provenance.
+        Les observations MKD restent staged_unverified; cette recherche ne les certifie pas et n’autorise aucun ordre.
       </p>
       <form onSubmit={submit}>
         <fieldset>
-          <legend>SEC et marché</legend>
-          <label>CIK SEC pour récupérer Company Facts automatiquement
-            <input inputMode="numeric" pattern="[0-9]{1,10}" value={cik}
-              onChange={e=>setCik(e.target.value)} placeholder="ex. 320193"/>
-          </label>
-          <label>Identifiant instrument MKD
-            <input value={id} onChange={e=>setId(e.target.value)}
-              placeholder="UUID MKD" required={automatic}/>
-          </label>
-          <label>Devise du cours MKD
-            <select value={currency} onChange={e=>setCurrency(e.target.value)}
-              disabled={Boolean(sec)}>
-              <option>USD</option><option>EUR</option>
-            </select>
-          </label>
-          {!automatic&&<label>Fichier SEC Company Facts (facultatif)
-            <input type="file" accept=".json,application/json"
-              onChange={e=>setSec(e.target.files[0]??null)}/>
-          </label>}
+          <legend>Données SEC et MKD vérifiables</legend>
+          <label>CIK SEC<input inputMode="numeric" pattern="[0-9]{1,10}" value={cik}
+            onChange={e=>setCik(e.target.value)} placeholder="Identifiant SEC" required/></label>
+          <label>UUID de l’instrument MKD<input value={id} onChange={e=>setId(e.target.value)}
+            placeholder="UUID MKD" required/></label>
+          <label>Devise du cours MKD<select value={currency} onChange={e=>setCurrency(e.target.value)}>
+            <option>USD</option><option>EUR</option>
+          </select></label>
+          <p>Les flux de trésorerie, la dette, le nombre d’actions et le cours proviennent de SEC et MKD.
+            Le CIK et l’UUID doivent correspondre à la même entreprise.</p>
         </fieldset>
         <fieldset>
-          <legend>{automatic?'Hypothèses de projection':'Entrées DCF'}</legend>
+          <legend>Hypothèses de projection</legend>
           <div className="fields">
             {visibleFields.map(k=><label key={k}>{labels[k]}
-              <input required type="number" step={k==='years'?1:'any'}
+              <input required type="number" step={k==='years'?1:'any'} min={k==='years'?1:undefined}
                 value={a[k]}
-                onChange={e=>setA({...a,[k]:e.target.value===''?'':Number(e.target.value)})}/>
+                onChange={e=>setA({...a,[k]:e.target.value})}/>
             </label>)}
           </div>
         </fieldset>
-        <button disabled={busy||(automatic&&!id.trim())}>
-          {busy?'Chargement des sources…':automatic?'Récupérer SEC + valoriser avec MKD':'Calculer'}
+        <button disabled={busy||!cik.trim()||!id.trim()}>
+          {busy?'Chargement des sources…':'Récupérer SEC + cours MKD et valoriser'}
         </button>
       </form>
-      {automatic&&<p>Le CIK et l’identifiant MKD doivent désigner la même société. L’application ne déduit pas leur correspondance.</p>}
+      <p>Le CIK SEC et l’UUID MKD doivent désigner la même société. L’application ne déduit pas leur correspondance.</p>
       {error&&<p role="alert">{error}</p>}
     </section>
     {result&&<section>
