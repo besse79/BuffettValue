@@ -1,5 +1,5 @@
 'use client';
-import {useState} from 'react';
+import {useEffect,useState} from 'react';
 
 const initial={
   free_cash_flow:1000000000, growth:.05, discount:.1, terminal_growth:.02,
@@ -25,7 +25,19 @@ export default function Page(){
   const [result,setResult]=useState(null);
   const [error,setError]=useState('');
   const [busy,setBusy]=useState(false);
+  const [paperStatus,setPaperStatus]=useState(null);
   const automatic=Boolean(cik.trim());
+
+  useEffect(()=>{
+    let active=true;
+    fetch('/api/paper-status',{cache:'no-store'})
+      .then(response=>response.json())
+      .then(data=>{if(active)setPaperStatus(data)})
+      .catch(()=>{if(active)setPaperStatus({mode:'RESEARCH_ONLY',paper_enabled:false,
+        initial_capital_eur:'500.00',positions:[],
+        ineligibility_reasons:['API de statut indisponible; portefeuille non activé.']})});
+    return ()=>{active=false};
+  },[]);
 
   async function submit(e){
     e.preventDefault(); setBusy(true); setError(''); setResult(null);
@@ -132,9 +144,19 @@ export default function Page(){
         {result.fundamentals_as_of&&' · cutoff '+result.fundamentals_as_of}
         · PAPER éligible : non</p>
     </section>}
-    <section>
-      <h2>Portefeuille PAPER</h2>
-      <p>Capital cible : 500 € · module non disponible · aucun ordre actif.</p>
+    <section aria-live="polite">
+      <h2>Portefeuille PAPER · recherche uniquement</h2>
+      {!paperStatus?<p>Chargement du statut…</p>:<>
+        <p>Mode : {paperStatus.mode} · capital initial : {paperStatus.initial_capital_eur} EUR</p>
+        <p>Liquidités : {paperStatus.cash_eur==null?'non disponibles':paperStatus.cash_eur+' EUR'}
+          · valeur : {paperStatus.equity_eur==null?'non disponible':paperStatus.equity_eur+' EUR'}
+          · positions : {paperStatus.positions?.length??0}
+        </p>
+        <p>Éligibilité PAPER : non · ordres réels : impossibles</p>
+        <ul>{(paperStatus.ineligibility_reasons||[]).map((reason,index)=>
+          <li key={index}>{reason}</li>)}</ul>
+        <p>{paperStatus.data_notice||'Le moteur de simulation reste inactif.'}</p>
+      </>}
     </section>
   </main>;
 }
