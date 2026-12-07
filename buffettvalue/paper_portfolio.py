@@ -58,7 +58,7 @@ def qualify_evidence(evidence, *, signal_at, execution_at):
     published = _instant(evidence["published_at"], "published_at")
     observed = _instant(evidence["observed_at"], "observed_at")
     filed = date.fromisoformat(evidence["fundamentals_filed_at"])
-    if published > observed or observed > execution or observed.date() < market_day:
+    if published > observed or observed <= signal or observed > execution or observed.date() < market_day:
         raise ValueError("market publication/observation is future or inconsistent")
     if market_day > execution.date() or (execution.date() - market_day).days > 4:
         raise ValueError("market observation is future or stale")
