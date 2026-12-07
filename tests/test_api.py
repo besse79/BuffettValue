@@ -1,7 +1,10 @@
 import unittest
 from fastapi.testclient import TestClient
 from buffettvalue.api import app
-from buffettvalue.web import EXAMPLE
+import json
+from pathlib import Path
+
+EXAMPLE=json.loads((Path(__file__).resolve().parents[1]/"examples/dcf-example.json").read_text())
 
 class ApiTest(unittest.TestCase):
     def setUp(self):
