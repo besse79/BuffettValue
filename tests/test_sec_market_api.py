@@ -23,10 +23,10 @@ def sec_document():
     us_gaap = {
         "NetCashProvidedByUsedInOperatingActivities": {"units": {"USD": [fact(1000, start="2024-01-01")]}},
         "PaymentsToAcquirePropertyPlantAndEquipment": {"units": {"USD": [fact(100, start="2024-01-01")]}},
-        "LongTermDebtCurrent": {"units": {"USD": [fact(100)]},
-        "LongTermDebtNoncurrent": {"units": {"USD": [fact(500)]},
-        "CashAndCashEquivalentsAtCarryingValue": {"units": {"USD": [fact(200)]},
-        "CommonStockSharesOutstanding": {"units": {"shares": [fact(50)]},
+        "LongTermDebtCurrent": {"units": {"USD": [fact(100)]}},
+        "LongTermDebtNoncurrent": {"units": {"USD": [fact(500)]}},
+        "CashAndCashEquivalentsAtCarryingValue": {"units": {"USD": [fact(200)]}},
+        "CommonStockSharesOutstanding": {"units": {"shares": [fact(50)]}},
     }
     return {
         "cik": cik,
@@ -85,6 +85,18 @@ class AutomatedSecMarketTests(unittest.TestCase):
             with patch("buffettvalue.api.sec_download.fetch_companyfacts") as sec:
                 response = self.client.post("/v1/dcf/sec-market", json=self.payload)
         self.assertEqual(response.status_code, 503)
+        sec.assert_not_called()
+
+    def test_stale_mkd_quote_fails_closed(self):
+        stale_quote = dict(self.quote)
+        stale_day = self.today - timedelta(days=5)
+        stale_quote["date"] = stale_day.isoformat()
+        stale_quote["observed_at"] = (stale_day + timedelta(days=1)).isoformat() + "T12:00:00Z"
+        with patch.dict(os.environ, {"SEC_USER_AGENT": "BuffettValue Research qa@example.com"}):
+            with patch("buffettvalue.api.observed_history", return_value={"items": [stale_quote]}):
+                with patch("buffettvalue.api.sec_download.fetch_companyfacts") as sec:
+                    response = self.client.post("/v1/dcf/sec-market", json=self.payload)
+        self.assertEqual(response.status_code, 404)
         sec.assert_not_called()
 
     def test_unavailable_mkd_quote_fails_closed(self):
