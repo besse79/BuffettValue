@@ -23,6 +23,12 @@ class ApiTest(unittest.TestCase):
         self.assertIsNone(result["cash_eur"])
         self.assertTrue(result["ineligibility_reasons"])
 
+    def test_served_ui_has_no_financial_example_defaults(self):
+        page=(Path(__file__).resolve().parents[1]/"web/app/page.jsx").read_text()
+        for preset in ("free_cash_flow:1000000000","growth:.05","net_debt:2000000000",
+                       "shares:500000000","price:25"):
+            self.assertNotIn(preset,page)
+
     def test_manual_or_example_inputs_never_produce_a_dcf(self):
         self.assertEqual(self.client.post("/v1/dcf",json=EXAMPLE).status_code,422)
 
