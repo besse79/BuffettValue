@@ -31,6 +31,28 @@ class MarketDCF(BaseModel):
     currency: Literal["EUR","USD"]
     assumptions: Assumptions
 
+@app.get("/v1/paper/status")
+def paper_status():
+    """Report RESEARCH_ONLY portfolio state without connecting or mutating a DB."""
+    missing = []
+    if not os.getenv("SEC_USER_AGENT", "").strip():
+        missing.append("SEC_USER_AGENT contact is not configured; automatic SEC is fail-closed")
+    missing.append("No PAPER PostgreSQL ledger is connected to this serving API")
+    missing.append("No fully validated strategy signal is available for a simulation fill")
+    return {
+        "mode": "RESEARCH_ONLY",
+        "paper_enabled": False,
+        "paper_eligible": False,
+        "initial_capital_eur": "500.00",
+        "cash_eur": None,
+        "equity_eur": None,
+        "positions": [],
+        "last_valuation": None,
+        "ineligibility_reasons": missing,
+        "data_notice": "MKD staged_unverified observations remain unverified and are never certified here.",
+    }
+
+
 @app.get("/health")
 def health():
     return {"status":"ok","mode":"RESEARCH_ONLY","paper_enabled":False}
