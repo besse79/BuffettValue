@@ -112,13 +112,17 @@ class PostgresPaperPortfolioTests(unittest.TestCase):
             stop_price="9", evidence=evidence(),
         )
         self.assertEqual(duplicate["status"], "DUPLICATE")
+        mark = {
+            "instrument_id": str(instrument), "currency": "EUR", "price": "10.1",
+            "evidence": evidence("2026-12-02", market_price=10.1),
+        }
         first_mark = ledger.mark_to_market(
             account_id=account, valuation_date="2026-12-02",
-            equity_eur="499.94", evidence={"source": "MKD", "quality": "staged_unverified"},
+            valuation_at="2026-12-02T21:05:00Z", marks=[mark],
         )
         second_mark = ledger.mark_to_market(
             account_id=account, valuation_date="2026-12-02",
-            equity_eur="499.94", evidence={"source": "MKD", "quality": "staged_unverified"},
+            valuation_at="2026-12-02T21:05:00Z", marks=[mark],
         )
         self.assertEqual(first_mark, second_mark)
         sell_args = dict(
