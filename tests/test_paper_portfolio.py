@@ -27,17 +27,17 @@ def evidence(day="2026-12-01", currency="EUR", market_price=10):
 
 class PaperPortfolioUnitTests(unittest.TestCase):
     def test_only_staged_fresh_and_published_evidence_is_eligible_for_simulation(self):
-        qualify_evidence(evidence(), signal_at="2026-12-01T22:00:00Z",
+        qualify_evidence(evidence(), signal_at="2026-12-01T20:00:00Z",
                          execution_at="2026-12-02T09:00:00Z")
         bad = evidence()
         bad["quality_status"] = "legacy_unverified"
         with self.assertRaisesRegex(ValueError, "staged_unverified"):
-            qualify_evidence(bad, signal_at="2026-12-01T22:00:00Z",
+            qualify_evidence(bad, signal_at="2026-12-01T20:00:00Z",
                              execution_at="2026-12-02T09:00:00Z")
         bad = evidence()
         bad["fundamentals_filed_at"] = "2026-12-02"
         with self.assertRaisesRegex(ValueError, "not published"):
-            qualify_evidence(bad, signal_at="2026-12-01T22:00:00Z",
+            qualify_evidence(bad, signal_at="2026-12-01T20:00:00Z",
                              execution_at="2026-12-02T09:00:00Z")
 
     def test_execution_must_be_after_signal_and_market_not_future_or_stale(self):
@@ -95,14 +95,14 @@ class PostgresPaperPortfolioTests(unittest.TestCase):
         buy = ledger.apply_fill(
             account_id=account, instrument_id=instrument, side="BUY", quantity=5,
             price="10", currency="EUR", idempotency_key=account + ":BUY",
-            signal_at="2026-12-01T22:00:00Z", executed_at="2026-12-02T09:00:00Z",
+            signal_at="2026-12-01T20:00:00Z", executed_at="2026-12-02T09:00:00Z",
             stop_price="9", evidence=evidence(),
         )
         self.assertEqual(buy["status"], "RECORDED")
         duplicate = ledger.apply_fill(
             account_id=account, instrument_id=instrument, side="BUY", quantity=5,
             price="10", currency="EUR", idempotency_key=account + ":BUY",
-            signal_at="2026-12-01T22:00:00Z", executed_at="2026-12-02T09:00:00Z",
+            signal_at="2026-12-01T20:00:00Z", executed_at="2026-12-02T09:00:00Z",
             stop_price="9", evidence=evidence(),
         )
         self.assertEqual(duplicate["status"], "DUPLICATE")
@@ -118,7 +118,7 @@ class PostgresPaperPortfolioTests(unittest.TestCase):
         self.assertEqual(ledger.apply_fill(
             account_id=account, instrument_id=instrument, side="SELL", quantity=5,
             price="11", currency="EUR", idempotency_key=account + ":SELL",
-            signal_at="2026-12-02T21:00:00Z", executed_at="2026-12-03T09:00:00Z",
+            signal_at="2026-12-02T20:00:00Z", executed_at="2026-12-03T09:00:00Z",
             stop_price=None, evidence=evidence("2026-12-02", market_price=11),
         )["status"], "RECORDED")
         with connection.cursor() as cur:
