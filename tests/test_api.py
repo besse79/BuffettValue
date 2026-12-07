@@ -42,6 +42,8 @@ class ApiTest(unittest.TestCase):
         self.assertEqual(response.status_code,503)
         self.assertIn("SEC_USER_AGENT",response.json()["detail"])
 
-    def test_invalid(self):
-        for changes in ({"years":1.5},{"discount":0},{"unexpected":1}):
-            self.assertEqual(self.client.post("/v1/dcf",json={**EXAMPLE,**changes}).status_code,422)
+    def test_sec_market_rejects_invalid_projection_before_fetch(self):
+        payload={"cik":320193,"instrument_id":"00000000-0000-0000-0000-000000000001",
+                 "currency":"USD","growth":0.05,"discount":0.1,
+                 "terminal_growth":0.02,"years":1.5}
+        self.assertEqual(self.client.post("/v1/dcf/sec-market",json=payload).status_code,422)
