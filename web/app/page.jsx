@@ -117,11 +117,15 @@ export default function Page(){
         {result.intrinsic_eur!=null&&<article>Valeur intrinsèque<strong>{Number(result.intrinsic_eur).toFixed(2)} €</strong></article>}
       </div>
       {result.sec&&<p>{result.sec.entity_name} · FCF SEC au {result.sec.fcf.period_end}
-        · dépôt {result.sec.fcf.accession||'non fourni'}
-        {result.sec.net_debt&&' · dette nette au '+result.sec.net_debt.period_end}</p>}
+        · dépôts {result.sec.fcf.operating_filed}/{result.sec.fcf.capex_filed}
+        · accession {result.sec.fcf.accession||'non fourni'}
+        {result.sec.net_debt&&' · dette nette publiée le '+result.sec.net_debt.filed}</p>}
       <p>Prix : {result.price_source||'hypothèses manuelles'}
+        {result.price_provider&&' · fournisseur '+result.price_provider}
         {result.price_date&&' · séance '+result.price_date}
         {result.price_quality&&' · qualité '+result.price_quality}
+        {result.published_at&&' · publié '+result.published_at}
+        {result.first_available_at&&' · disponible '+result.first_available_at}
         {result.observed_at&&' · observé '+result.observed_at}</p>
       <p>Fondamentaux : {result.fundamentals_source||'hypothèses utilisateur'}
         {result.fundamentals_as_of&&' · cutoff '+result.fundamentals_as_of}
