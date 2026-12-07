@@ -48,15 +48,17 @@ def qualify_evidence(evidence, *, signal_at, execution_at):
     quality = evidence.get("quality_status")
     if quality != "staged_unverified":
         raise ValueError("only explicitly staged_unverified observations may enter PAPER")
+    if evidence.get("source") != "MKD_OBSERVED":
+        raise ValueError("market prices must come from the read-only MKD observation API")
     for key in ("provider", "source", "market_date", "published_at",
-                "observed_at", "fundamentals_filed_at"):
+                "observed_at", "fundamentals_filed_at", "market_price"):
         if not evidence.get(key):
             raise ValueError(f"missing provenance field: {key}")
     market_day = date.fromisoformat(evidence["market_date"])
     published = _instant(evidence["published_at"], "published_at")
     observed = _instant(evidence["observed_at"], "observed_at")
     filed = date.fromisoformat(evidence["fundamentals_filed_at"])
-    if published > observed or observed > execution:
+    if published > observed or observed > execution or observed.date() < market_day:
         raise ValueError("market publication/observation is future or inconsistent")
     if market_day > execution.date() or (execution.date() - market_day).days > 4:
         raise ValueError("market observation is future or stale")
@@ -70,6 +72,15 @@ def qualify_evidence(evidence, *, signal_at, execution_at):
     fx_rate = _decimal(evidence.get("eur_per_unit", 1), "eur_per_unit")
     if fx_rate <= 0 or (currency == "EUR" and fx_rate != 1):
         raise ValueError("invalid or inconsistent EUR FX rate")
+    if _decimal(evidence["market_price"], "market_price") <= 0:
+        raise ValueError("market price must be positive")
+    if currency == "USD":
+        if evidence.get("fx_source") != "ECB" or not evidence.get("fx_date") or not evidence.get("fx_observed_at"):
+            raise ValueError("USD PAPER requires a dated ECB FX observation")
+        fx_day = date.fromisoformat(evidence["fx_date"])
+        fx_observed = _instant(evidence["fx_observed_at"], "fx_observed_at")
+        if fx_day > execution.date() or fx_observed > execution:
+            raise ValueError("FX observation is future")
     return currency, fx_rate
 
 
@@ -209,6 +220,8 @@ class PostgresPaperLedger:
         unit, fx = qualify_evidence(evidence, signal_at=signal_at, execution_at=executed_at)
         if currency != unit:
             raise ValueError("fill and evidence currency mismatch")
+        if px != _decimal(evidence["market_price"], "market_price"):
+            raise ValueError("fill reference price does not match MKD evidence")
         if side == "BUY" and (stop_price is None or _decimal(stop_price, "stop_price") >= px):
             raise ValueError("BUY requires a stop below its reference price")
         fill_price = px * (1 + SLIPPAGE_RATE if side == "BUY" else 1 - SLIPPAGE_RATE)
@@ -233,9 +246,17 @@ class PostgresPaperLedger:
                     cur.execute("SELECT count(*) FROM bv_paper_position WHERE account_id=%s", (account_id,))
                     if int(cur.fetchone()[0]) >= MAX_POSITIONS:
                         raise ValueError("position limit reached")
-                    cur.execute("SELECT COALESCE(cash,0) FROM bv_paper_account WHERE account_id=%s", (account_id,))
                     if notional_eur + fee_eur > cash:
                         raise ValueError("insufficient EUR cash")
+                    cur.execute("""SELECT COALESCE(sum(quantity*entry_price*eur_per_unit),0)
+                        FROM bv_paper_position WHERE account_id=%s""", (account_id,))
+                    invested = Decimal(cur.fetchone()[0])
+                    equity = cash + invested
+                    risk_per_share = (fill_price - _decimal(stop_price, "stop_price")) * fx
+                    if risk_per_share * quantity > equity * MAX_TRADE_RISK_FRACTION:
+                        raise ValueError("position exceeds the 2% stop-risk limit")
+                    if notional_eur > equity * MAX_POSITION_EQUITY_FRACTION:
+                        raise ValueError("position exceeds the 20% exposure limit")
                     new_cash = cash - notional_eur - fee_eur
                     cur.execute("""INSERT INTO bv_paper_position
                         (account_id,instrument_id,currency,quantity,entry_price,stop_price,eur_per_unit,opened_at)
