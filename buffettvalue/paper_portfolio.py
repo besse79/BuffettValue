@@ -51,7 +51,8 @@ def qualify_evidence(evidence, *, signal_at, execution_at):
     if evidence.get("source") != "MKD_OBSERVED":
         raise ValueError("market prices must come from the read-only MKD observation API")
     for key in ("provider", "source", "market_date", "published_at",
-                "observed_at", "fundamentals_filed_at", "market_price"):
+                "observed_at", "fundamentals_filed_at", "market_price",
+                "expected_sessions_after_market"):
         if not evidence.get(key):
             raise ValueError(f"missing provenance field: {key}")
     market_day = date.fromisoformat(evidence["market_date"])
@@ -60,10 +61,16 @@ def qualify_evidence(evidence, *, signal_at, execution_at):
     filed = date.fromisoformat(evidence["fundamentals_filed_at"])
     if published > observed or observed <= signal or observed > execution or observed.date() < market_day:
         raise ValueError("market publication/observation is future or inconsistent")
-    if market_day > execution.date() or (execution.date() - market_day).days > 4:
-        raise ValueError("market observation is future or stale")
-    if filed > signal.date():
-        raise ValueError("fundamentals were not published by signal time")
+    sessions = evidence["expected_sessions_after_market"]
+    if not isinstance(sessions, list):
+        raise ValueError("expected exchange sessions must be a list")
+    scheduled = [date.fromisoformat(item) for item in sessions]
+    if any(day <= market_day or day > execution.date() for day in scheduled):
+        raise ValueError("invalid expected-session provenance")
+    if any(market_day < day <= execution.date() for day in scheduled):
+        raise ValueError("market observation is stale by the instrument calendar")
+    if filed >= signal.date():
+        raise ValueError("fundamentals must be published before the signal date")
     if evidence.get("legacy_unverified"):
         raise ValueError("legacy unverified data are not PAPER-eligible")
     currency = evidence.get("currency")
@@ -229,6 +236,7 @@ class PostgresPaperLedger:
         fee_eur = notional_eur * FEE_RATE
         with self.connection.transaction():
             with self.connection.cursor() as cur:
+                cur.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,0))", (idempotency_key,))
                 cur.execute("SELECT id FROM bv_paper_trade WHERE idempotency_key=%s", (idempotency_key,))
                 if cur.fetchone():
                     return {"status": "DUPLICATE", "idempotency_key": idempotency_key}
