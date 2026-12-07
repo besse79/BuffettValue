@@ -121,6 +121,7 @@ export default function Page(){
         · accession {result.sec.fcf.accession||'non fourni'}
         {result.sec.net_debt&&' · dette nette publiée le '+result.sec.net_debt.filed}</p>}
       <p>Prix : {result.price_source||'hypothèses manuelles'}
+        {result.price_eur!=null&&' · '+Number(result.price_eur).toFixed(2)+' EUR'}
         {result.price_provider&&' · fournisseur '+result.price_provider}
         {result.price_date&&' · séance '+result.price_date}
         {result.price_quality&&' · qualité '+result.price_quality}
