@@ -88,7 +88,7 @@ class AutomatedSecMarketTests(unittest.TestCase):
                 with patch("buffettvalue.api.sec_download.fetch_companyfacts",
                            return_value=(sec_document(), Path("/tmp/CIK0000320193.json"))):
                     with patch("buffettvalue.api.to_eur",
-                               side_effect=lambda amount, *args: Decimal(str(amount)) * Decimal("0.8")):
+                               side_effect=lambda amount, *args: Decimal(str(amount)) * Decimal("0.8")) as fx:
                         response = self.client.post("/v1/dcf/sec-market", json=payload)
         self.assertEqual(response.status_code, 200, response.text)
         result = response.json()
@@ -96,6 +96,9 @@ class AutomatedSecMarketTests(unittest.TestCase):
         self.assertEqual(result["price_currency"], "EUR")
         self.assertEqual(result["price_eur"], 50.0)
         self.assertIsNotNone(result["intrinsic_eur"])
+        fx_cutoff = datetime.fromisoformat(self.quote["observed_at"].replace("Z", "+00:00"))
+        self.assertEqual(fx.call_args_list[0].args, (1, "USD", self.price_day, fx_cutoff))
+        self.assertEqual(fx.call_args_list[1].args, (result["intrinsic_per_share"], "USD", self.price_day, fx_cutoff))
         self.assertFalse(result["paper_eligible"])
 
     def test_missing_sec_user_agent_fails_closed(self):
