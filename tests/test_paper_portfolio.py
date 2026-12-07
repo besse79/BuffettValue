@@ -9,10 +9,11 @@ from buffettvalue.paper_portfolio import (
 )
 
 
-def evidence(day="2026-12-01", currency="EUR"):
+def evidence(day="2026-12-01", currency="EUR", market_price=10):
     return {
         "provider": "Yahoo Finance",
         "source": "MKD_OBSERVED",
+        "market_price": market_price,
         "quality_status": "staged_unverified",
         "market_date": day,
         "published_at": f"{day}T21:00:00Z",
@@ -118,7 +119,7 @@ class PostgresPaperPortfolioTests(unittest.TestCase):
             account_id=account, instrument_id=instrument, side="SELL", quantity=5,
             price="11", currency="EUR", idempotency_key=account + ":SELL",
             signal_at="2026-12-02T21:00:00Z", executed_at="2026-12-03T09:00:00Z",
-            stop_price=None, evidence=evidence("2026-12-02"),
+            stop_price=None, evidence=evidence("2026-12-02", market_price=11),
         )["status"], "RECORDED")
         with connection.cursor() as cur:
             cur.execute("SELECT cash FROM bv_paper_account WHERE account_id=%s", (account,))
