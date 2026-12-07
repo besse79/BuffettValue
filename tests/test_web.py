@@ -36,7 +36,7 @@ class WebTests(unittest.TestCase):
     def test_home_has_no_manual_valuation_form_or_financial_presets(self):
         status, body, _ = self.request("GET", "/")
         self.assertEqual(status, 200)
-        self.assertIn("SEC et MKD avec provenance", body)
+        self.assertIn("Company Facts SEC et un cours MKD avec provenance", body)
         self.assertNotIn("<form", body)
         for preset in ("1000000000", "2000000000", "500000000", "value=25"):
             self.assertNotIn(preset, body)
