@@ -80,6 +80,24 @@ class AutomatedSecMarketTests(unittest.TestCase):
         sec.assert_called_once_with(320193, user_agent="BuffettValue Research qa@example.com",
                                     cache_dir=os.path.expanduser("~/.cache/buffettvalue/sec"))
 
+    def test_eur_quote_is_converted_for_usd_fundamentals(self):
+        from decimal import Decimal
+        payload = dict(self.payload, currency="EUR")
+        with patch.dict(os.environ, {"SEC_USER_AGENT": "BuffettValue Research qa@example.com"}):
+            with patch("buffettvalue.api.observed_history", return_value={"items": [self.quote]}):
+                with patch("buffettvalue.api.sec_download.fetch_companyfacts",
+                           return_value=(sec_document(), Path("/tmp/CIK0000320193.json"))):
+                    with patch("buffettvalue.api.to_eur",
+                               side_effect=lambda amount, *args: Decimal(str(amount)) * Decimal("0.8")):
+                        response = self.client.post("/v1/dcf/sec-market", json=payload)
+        self.assertEqual(response.status_code, 200, response.text)
+        result = response.json()
+        self.assertEqual(result["currency"], "USD")
+        self.assertEqual(result["price_currency"], "EUR")
+        self.assertEqual(result["price_eur"], 50.0)
+        self.assertIsNotNone(result["intrinsic_eur"])
+        self.assertFalse(result["paper_eligible"])
+
     def test_missing_sec_user_agent_fails_closed(self):
         with patch.dict(os.environ, {"SEC_USER_AGENT": ""}):
             with patch("buffettvalue.api.sec_download.fetch_companyfacts") as sec:
