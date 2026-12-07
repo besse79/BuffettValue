@@ -97,13 +97,15 @@ def sec_market_dcf(body: AutomatedSecMarketDCF):
         # intraday publication times.
         market_doc = observed_history(
             str(body.instrument_id), currency=body.currency,
-            start=now.date() - timedelta(days=7),
+            start=now.date() - timedelta(days=4),
             end=now.date() - timedelta(days=1), as_of=now,
         )
         if not market_doc.get("items"):
             raise HTTPException(404, "No recent MKD observations")
         quote = market_doc["items"][-1]
         price_day = date.fromisoformat(quote["date"])
+        if not 0 <= (now.date() - price_day).days <= 4:
+            raise HTTPException(404, "MKD observation is stale")
         cutoff = min(now.date() - timedelta(days=1), price_day - timedelta(days=1))
 
         cache_dir = os.getenv(
@@ -155,6 +157,9 @@ def sec_market_dcf(body: AutomatedSecMarketDCF):
             "price_source": "MKD_OBSERVED",
             "price_date": quote["date"],
             "price_quality": quote["quality_status"],
+            "price_provider": quote.get("provider"),
+            "published_at": quote.get("published_at"),
+            "first_available_at": quote.get("first_available_at"),
             "observed_at": quote["observed_at"],
             "fundamentals_source": "SEC_COMPANYFACTS",
             "fundamentals_as_of": cutoff.isoformat(),
