@@ -129,6 +129,7 @@ def sec_market_dcf(body: AutomatedSecMarketDCF):
             raise ValueError("SEC net debt is unresolved at the point-in-time cutoff")
 
         observed_price = float(quote["close"])
+        intrinsic_eur = None
         if body.currency == "USD":
             price_usd = observed_price
         else:
@@ -149,11 +150,16 @@ def sec_market_dcf(body: AutomatedSecMarketDCF):
             "price": price_usd,
         }
         result = evaluate(assumptions)
+        if body.currency == "EUR":
+            intrinsic_eur = float(to_eur(result["intrinsic_per_share"], "USD", price_day, now))
         return {
             **result,
             "instrument_id": str(body.instrument_id),
             "cik": str(body.cik),
-            "currency": body.currency,
+            "currency": "USD",
+            "price_currency": body.currency,
+            "price_eur": observed_price if body.currency == "EUR" else None,
+            "intrinsic_eur": intrinsic_eur,
             "price_source": "MKD_OBSERVED",
             "price_date": quote["date"],
             "price_quality": quote["quality_status"],
