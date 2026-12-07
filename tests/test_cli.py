@@ -54,12 +54,13 @@ class DCFCLITests(unittest.TestCase):
         self.assertEqual(result["sensitivity"]["rows"][0]["cells"][0]["status"], "AVAILABLE")
         self.assertEqual(result["sensitivity"]["rows"][1]["cells"][0]["status"], "OUT_OF_RANGE")
 
-    def test_command_line_success(self):
+    def test_command_line_blocks_unprovenanced_example(self):
         p = subprocess.run([sys.executable, "-m", "buffettvalue", "--input",
                             str(ROOT / "examples/dcf-example.json")],
                            cwd=ROOT, capture_output=True, text=True)
-        self.assertEqual(p.returncode, 0, p.stderr)
-        self.assertEqual(json.loads(p.stdout)["mode"], "RESEARCH_ONLY")
+        self.assertEqual(p.returncode, 2)
+        self.assertEqual(p.stdout, "")
+        self.assertIn("SEC Company Facts and MKD price provenance", p.stderr)
 
     def test_command_line_failure(self):
         with tempfile.TemporaryDirectory() as d:
