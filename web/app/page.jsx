@@ -11,7 +11,6 @@ const labels={
 
 export default function Page(){
   const [a,setA]=useState(initial);
-  const [sec,setSec]=useState(null);
   const [cik,setCik]=useState('');
   const [id,setId]=useState('');
   const [currency,setCurrency]=useState('USD');
@@ -93,7 +92,7 @@ export default function Page(){
           {busy?'Chargement des sources…':'Récupérer SEC + cours MKD et valoriser'}
         </button>
       </form>
-      {automatic&&<p>Le CIK et l’identifiant MKD doivent désigner la même société. L’application ne déduit pas leur correspondance.</p>}
+      <p>Le CIK SEC et l’UUID MKD doivent désigner la même société. L’application ne déduit pas leur correspondance.</p>
       {error&&<p role="alert">{error}</p>}
     </section>
     {result&&<section>
