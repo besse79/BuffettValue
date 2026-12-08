@@ -8,6 +8,8 @@ const labels={
   terminal_growth:'Croissance terminale hypothétique (ex. 2 %)',
   years:'Horizon de projection (années)'
 };
+const percent=(value)=>typeof value==='number'&&Number.isFinite(value)
+  ?`${(100*value).toFixed(2)} %`:'Non disponible';
 
 export default function Page(){
   const [a,setA]=useState(initial);
@@ -117,6 +119,28 @@ export default function Page(){
       <p>Fondamentaux : {result.fundamentals_source||'hypothèses utilisateur'}
         {result.fundamentals_as_of&&' · cutoff '+result.fundamentals_as_of}
         · PAPER éligible : non</p>
+      {result.fundamental_quality&&<section aria-labelledby="fundamental-quality-title">
+        <h3 id="fundamental-quality-title">Qualité des fondamentaux SEC</h3>
+        <p>État : {result.fundamental_quality.status} · source : {result.fundamental_quality.source}
+          · cutoff point-in-time : {result.fundamental_quality.as_of}</p>
+        {result.fundamental_quality.latest?<>
+          <p>Période : {result.fundamental_quality.latest.period_start} au {result.fundamental_quality.latest.period_end}
+            · déposé le {result.fundamental_quality.latest.filed}
+            · accession SEC {result.fundamental_quality.latest.accession}
+            · provenance complète : {result.fundamental_quality.latest.provenance_complete?'oui':'non'}</p>
+          <div className="metrics" aria-label="Ratios issus des faits SEC">
+            <article>Marge opérationnelle<strong>{percent(result.fundamental_quality.latest.operating_margin)}</strong></article>
+            <article>Marge nette<strong>{percent(result.fundamental_quality.latest.net_margin)}</strong></article>
+            <article>Marge FCF<strong>{percent(result.fundamental_quality.latest.fcf_margin)}</strong></article>
+            <article>Croissance du revenu<strong>{percent(result.fundamental_quality.latest.revenue_growth)}</strong></article>
+            <article>ROE<strong>{percent(result.fundamental_quality.latest.roe)}</strong></article>
+          </div>
+        </>:<p>Ratios non calculés : {result.fundamental_quality.reason||'faits SEC incomplets ou non concordants'}.</p>}
+        <p>Résilience FCF : {result.fundamental_quality.fcf_resilience?.score==null
+          ?`non disponible (${result.fundamental_quality.fcf_resilience?.reason||'historique insuffisant'})`
+          :`${result.fundamental_quality.fcf_resilience.score}/${result.fundamental_quality.fcf_resilience.max_score}`}
+          · description de recherche uniquement; aucun signal ni ordre n’est généré.</p>
+      </section>}
     </section>}
     <section aria-live="polite">
       <h2>Portefeuille PAPER · recherche uniquement</h2>
