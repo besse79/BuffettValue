@@ -15,7 +15,7 @@ def synthetic_companyfacts():
     }
     for index, year in enumerate(range(2020, 2025)):
         start, end = f"{year}-01-01", f"{year}-12-31"
-        filed, accession = f"{year + 1}-02-15", f"SYNTHETIC-{year}"
+        filed, accession = f"{year + 1}-02-15", f"0000001234-{year + 1 - 2000:02d}-{index + 1:06d}"
         values = {
             "NetCashProvidedByUsedInOperatingActivities": 100 + 20 * index,
             "PaymentsToAcquirePropertyPlantAndEquipment": 20 + 2 * index,
@@ -42,7 +42,7 @@ class FundamentalQualityTests(unittest.TestCase):
     def test_quality_ratios_are_same_filing_and_point_in_time(self):
         result = fundamental_quality(synthetic_companyfacts(), "2026-01-01")
         self.assertEqual(result["status"], "AVAILABLE")
-        self.assertEqual(result["latest"]["accession"], "SYNTHETIC-2024")
+        self.assertEqual(result["latest"]["accession"], "0000001234-25-000005")
         self.assertAlmostEqual(result["latest"]["operating_margin"], 120 / 700)
         self.assertAlmostEqual(result["latest"]["net_margin"], 82 / 700)
         self.assertIsNotNone(result["latest"]["roe"])
