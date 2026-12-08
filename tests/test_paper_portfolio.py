@@ -142,7 +142,8 @@ class PostgresPaperPortfolioTests(unittest.TestCase):
         # runtime scanner or production account can read this fixture.
         fundamentals = fundamental_quality(synthetic_companyfacts(), "2026-12-01")
         self.assertEqual(fundamentals["status"], "AVAILABLE")
-        latest_fcf = fundamentals["annual"][-1]["free_cash_flow_usd"]
+        latest = fundamentals["latest"]
+        latest_fcf = latest["fcf_margin"] * latest["revenue_usd"]
         model = dcf(latest_fcf, 0.03, 0.10, 0.02, 10, 0, 20, 10)
         strategy = {
             "quality_score": fundamentals["fcf_resilience"]["score"],
