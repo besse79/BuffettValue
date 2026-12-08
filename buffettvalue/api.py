@@ -11,6 +11,7 @@ from .mkd_observations import observed_history
 from .fx import to_eur
 from . import sec_download
 from .sec import summarize, net_debt as sec_net_debt
+from .fundamentals import fundamental_quality
 
 app = FastAPI(title="BuffettValue", version="1.0.0")
 
@@ -194,6 +195,7 @@ def sec_market_dcf(body: AutomatedSecMarketDCF):
                 "net_debt": debt,
                 "cache_file": Path(cache_file).name,
             },
+            "fundamental_quality": fundamental_quality(document, cutoff),
             "paper_eligible": False,
             "reason": "MKD_STAGED_UNVERIFIED_RESEARCH_ONLY",
         }
