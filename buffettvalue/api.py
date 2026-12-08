@@ -35,8 +35,13 @@ class MarketDCF(BaseModel):
 def paper_status():
     """Report RESEARCH_ONLY portfolio state without connecting or mutating a DB."""
     missing = []
-    if not os.getenv("SEC_USER_AGENT", "").strip():
-        missing.append("SEC_USER_AGENT contact is not configured; automatic SEC is fail-closed")
+    try:
+        sec_download.validate_user_agent(os.getenv("SEC_USER_AGENT"))
+    except ValueError:
+        missing.append(
+            "SEC_USER_AGENT is missing or invalid; configure ~/.config/buffettvalue/sec.env "
+            "with your own SEC contact. Automatic SEC remains fail-closed."
+        )
     missing.append("No PAPER PostgreSQL ledger is connected to this serving API")
     missing.append("No fully validated strategy signal is available for a simulation fill")
     return {
@@ -92,10 +97,14 @@ class AutomatedSecMarketDCF(BaseModel):
 @app.post("/v1/dcf/sec-market")
 def sec_market_dcf(body: AutomatedSecMarketDCF):
     """Fetch SEC Company Facts and a read-only MKD quote for a PIT research DCF."""
+    try:
+        user_agent = sec_download.validate_user_agent(os.getenv("SEC_USER_AGENT"))
+    except ValueError as exc:
+        raise HTTPException(
+            503,
+            f"{exc}; configure ~/.config/buffettvalue/sec.env with your own SEC contact",
+        ) from exc
     now = datetime.now(timezone.utc)
-    user_agent = os.getenv("SEC_USER_AGENT", "").strip()
-    if not user_agent:
-        raise HTTPException(503, "SEC_USER_AGENT is not configured")
 
     try:
         # Keep the query within MKD's daily observation window and exclude
