@@ -7,10 +7,13 @@ from uuid import uuid4
 from buffettvalue.paper_portfolio import (
     PostgresPaperLedger, qualify_evidence, size_long_position, simulate_long_cycle,
 )
+from buffettvalue.fundamentals import fundamental_quality
+from buffettvalue.valuation import dcf
+from test_fundamentals import synthetic_companyfacts
 
 
 def evidence(day="2026-12-01", currency="EUR", market_price=10):
-    return {
+    result = {
         "provider": "Yahoo Finance",
         "source": "MKD_OBSERVED",
         "market_price": market_price,
@@ -24,6 +27,10 @@ def evidence(day="2026-12-01", currency="EUR", market_price=10):
         "eur_per_unit": 1 if currency == "EUR" else "0.92",
         "warning": "Unverified observation; research simulation only.",
     }
+    if currency == "USD":
+        result.update({"fx_source": "ECB", "fx_date": day,
+                       "fx_observed_at": f"{day}T21:02:00Z"})
+    return result
 
 
 class PaperPortfolioUnitTests(unittest.TestCase):
@@ -117,7 +124,7 @@ class PostgresPaperPortfolioTests(unittest.TestCase):
         self.assertFalse(result["paper_enabled"])
         self.assertFalse(result["paper_eligible"])
 
-    def test_account_fill_mark_and_sell_are_persistent_and_idempotent(self):
+    def test_frozen_SEC_quality_and_DCF_drive_isolated_buy_mark_sell_cycle(self):
         try:
             import psycopg
         except ImportError:
@@ -131,50 +138,73 @@ class PostgresPaperPortfolioTests(unittest.TestCase):
         self.assertEqual(ledger.ensure_account(account)["cash_eur"], "500.00")
         self.assertEqual(ledger.ensure_account(account)["cash_eur"], "500.00")
 
+        # Synthetic Company Facts are test-only, source-shaped inputs. No
+        # runtime scanner or production account can read this fixture.
+        fundamentals = fundamental_quality(synthetic_companyfacts(), "2026-12-01")
+        self.assertEqual(fundamentals["status"], "AVAILABLE")
+        latest = fundamentals["latest"]
+        latest_fcf = latest["fcf_margin"] * latest["revenue_usd"]
+        model = dcf(latest_fcf, 0.03, 0.10, 0.02, 10, 0, 20, 10)
         strategy = {
-            "quality_score": 5, "quality_max_score": 6,
-            "dcf_intrinsic_value": 20, "margin_of_safety": "0.5",
-            "fundamentals_filed_at": "2026-11-30",
+            "quality_score": fundamentals["fcf_resilience"]["score"],
+            "quality_max_score": fundamentals["fcf_resilience"]["max_score"],
+            "dcf_intrinsic_value": model["intrinsic_per_share"],
+            "margin_of_safety": str(model["margin_of_safety"]),
+            "fundamentals_filed_at": fundamentals["latest"]["filed"],
         }
+        signal_at = "2026-12-01T20:00:00Z"
+        cycle = simulate_long_cycle(
+            signal_at=signal_at,
+            bars=[{"date": "2026-12-01", "close": 10},
+                  {"date": "2026-12-02", "close": 10},
+                  {"date": "2026-12-03", "close": 8.5},
+                  {"date": "2026-12-04", "close": 8}],
+            stop_price=9,
+        )
+        self.assertEqual((cycle["status"], cycle["entry_date"], cycle["exit_date"]),
+                         ("CLOSED", "2026-12-02", "2026-12-04"))
+        self.assertEqual(cycle["exit_reason"], "STOP")
+        buy_evidence = evidence("2026-12-02", currency="USD", market_price=10)
+        buy_evidence["fundamentals_filed_at"] = strategy["fundamentals_filed_at"]
         with self.assertRaisesRegex(ValueError, "quality-and-DCF"):
             ledger.apply_fill(
                 account_id=account, instrument_id=instrument, side="BUY", quantity=5,
-                price="10", currency="EUR", idempotency_key=account + ":NO-SIGNAL",
-                signal_at="2026-12-01T20:00:00Z", executed_at="2026-12-01T21:05:00Z",
-                stop_price="9", evidence=evidence(),
+                price="10", currency="USD", idempotency_key=account + ":NO-SIGNAL",
+                signal_at=signal_at, executed_at="2026-12-02T21:05:00Z",
+                stop_price="9", evidence=buy_evidence,
             )
         buy = ledger.apply_fill(
             account_id=account, instrument_id=instrument, side="BUY", quantity=5,
-            price="10", currency="EUR", idempotency_key=account + ":BUY",
-            signal_at="2026-12-01T20:00:00Z", executed_at="2026-12-01T21:05:00Z",
-            stop_price="9", evidence=evidence(), strategy_evidence=strategy,
+            price="10", currency="USD", idempotency_key=account + ":BUY",
+            signal_at=signal_at, executed_at="2026-12-02T21:05:00Z",
+            stop_price="9", evidence=buy_evidence, strategy_evidence=strategy,
         )
         self.assertEqual(buy["status"], "RECORDED")
         duplicate = ledger.apply_fill(
             account_id=account, instrument_id=instrument, side="BUY", quantity=5,
-            price="10", currency="EUR", idempotency_key=account + ":BUY",
-            signal_at="2026-12-01T20:00:00Z", executed_at="2026-12-01T21:05:00Z",
-            stop_price="9", evidence=evidence(), strategy_evidence=strategy,
+            price="10", currency="USD", idempotency_key=account + ":BUY",
+            signal_at=signal_at, executed_at="2026-12-02T21:05:00Z",
+            stop_price="9", evidence=buy_evidence, strategy_evidence=strategy,
         )
         self.assertEqual(duplicate["status"], "DUPLICATE")
         mark = {
-            "instrument_id": str(instrument), "currency": "EUR", "price": "10.1",
-            "evidence": evidence("2026-12-02", market_price=10.1),
+            "instrument_id": str(instrument), "currency": "USD", "price": "8.5",
+            "evidence": evidence("2026-12-03", currency="USD", market_price=8.5),
         }
         first_mark = ledger.mark_to_market(
-            account_id=account, valuation_date="2026-12-02",
-            valuation_at="2026-12-02T21:05:00Z", marks=[mark],
+            account_id=account, valuation_date="2026-12-03",
+            valuation_at="2026-12-03T21:05:00Z", marks=[mark],
         )
         second_mark = ledger.mark_to_market(
-            account_id=account, valuation_date="2026-12-02",
-            valuation_at="2026-12-02T21:05:00Z", marks=[mark],
+            account_id=account, valuation_date="2026-12-03",
+            valuation_at="2026-12-03T21:05:00Z", marks=[mark],
         )
         self.assertEqual(first_mark, second_mark)
         sell_args = dict(
             account_id=account, instrument_id=instrument, side="SELL", quantity=5,
-            price="11", currency="EUR", idempotency_key=account + ":SELL",
-            signal_at="2026-12-02T20:00:00Z", executed_at="2026-12-02T21:05:00Z",
-            stop_price=None, evidence=evidence("2026-12-02", market_price=11),
+            price="8", currency="USD", idempotency_key=account + ":SELL",
+            signal_at="2026-12-03T20:00:00Z", executed_at="2026-12-04T21:05:00Z",
+            stop_price=None, evidence=evidence("2026-12-04", currency="USD", market_price=8),
             exit_reason="STOP",
         )
         self.assertEqual(ledger.apply_fill(**sell_args)["status"], "RECORDED")
@@ -188,7 +218,7 @@ class PostgresPaperPortfolioTests(unittest.TestCase):
             positions = cur.fetchone()[0]
         self.assertEqual(trades, 2)
         self.assertEqual(positions, 0)
-        self.assertGreater(cash, Decimal("500"))
+        self.assertLess(cash, Decimal("500"))
 
     def test_concurrent_duplicate_buy_has_one_persistent_fill(self):
         import psycopg
