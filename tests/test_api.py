@@ -12,14 +12,18 @@ class ApiTest(unittest.TestCase):
     def test_health(self):
         self.assertFalse(self.client.get("/health").json()["paper_enabled"])
     def test_paper_status_is_read_only_and_explains_blockers(self):
-        response = self.client.get("/v1/paper/status")
+        from unittest.mock import patch
+        with patch.dict("os.environ", {"BUFFETT_PAPER_DSN": ""}):
+            response = self.client.get("/v1/paper/status")
         self.assertEqual(response.status_code, 200)
         result = response.json()
         self.assertEqual(result["mode"], "RESEARCH_ONLY")
         self.assertFalse(result["paper_enabled"])
         self.assertFalse(result["paper_eligible"])
         self.assertEqual(result["initial_capital_eur"], "500.00")
+        self.assertEqual(result["ledger_status"], "UNCONFIGURED")
         self.assertEqual(result["positions"], [])
+        self.assertTrue(any("BUFFETT_PAPER_DSN" in reason for reason in result["ineligibility_reasons"]))
         self.assertIsNone(result["cash_eur"])
         self.assertTrue(result["ineligibility_reasons"])
 
