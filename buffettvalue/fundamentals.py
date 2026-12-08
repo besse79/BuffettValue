@@ -5,6 +5,7 @@ screen signal, PAPER position, or execution instruction.
 """
 from datetime import date, timedelta
 from math import isfinite
+import re
 
 from .sec import summarize
 from .research import quality_score
@@ -17,6 +18,7 @@ FLOW_TAGS = {
 }
 EQUITY_TAGS = ("StockholdersEquity", "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest")
 FORMS = {"10-K", "10-K/A"}
+_ACCESSION = re.compile(r"^[0-9]{10}-[0-9]{2}-[0-9]{6}$")
 
 
 def _annual_rows(document, tags, unit, cutoff):
@@ -42,7 +44,7 @@ def _annual_rows(document, tags, unit, cutoff):
             if not 330 <= (end-start).days <= 380 or filed < end or filed > cutoff or end > cutoff:
                 continue
             accession = row.get("accn")
-            if not isinstance(accession, str) or not accession.strip():
+            if not isinstance(accession, str) or not _ACCESSION.fullmatch(accession):
                 accession = None
             if (isinstance(value, bool) or not isinstance(value, (int, float))
                     or not isfinite(value)):
