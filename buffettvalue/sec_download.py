@@ -10,11 +10,20 @@ from datetime import date
 
 SEC_URL = "https://data.sec.gov/api/xbrl/companyfacts/CIK{cik:010d}.json"
 
+def validate_user_agent(user_agent):
+    """Validate an explicit SEC contact before any request."""
+    if not isinstance(user_agent, str):
+        raise ValueError("SEC_USER_AGENT must contain an application name and contact email")
+    normalized = user_agent.strip()
+    if not normalized or "@" not in normalized or len(normalized) < 12:
+        raise ValueError("SEC_USER_AGENT must contain an application name and contact email")
+    return normalized
+
+
 def fetch_companyfacts(cik, user_agent, cache_dir, opener=urlopen):
     if not isinstance(cik, int) or isinstance(cik, bool) or not 1 <= cik <= 9999999999:
         raise ValueError("CIK must be an integer between 1 and 9999999999")
-    if not user_agent or "@" not in user_agent or len(user_agent.strip()) < 12:
-        raise ValueError("SEC_USER_AGENT must identify the requester with a contact email")
+    user_agent = validate_user_agent(user_agent)
     cache_dir = Path(cache_dir)
     cache_dir.mkdir(parents=True, exist_ok=True)
     target = cache_dir / f"CIK{cik:010d}.json"
