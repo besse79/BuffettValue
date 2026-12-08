@@ -31,6 +31,12 @@ class DownloadTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             fetch_companyfacts(123, "anonymous", "/tmp/unused")
 
+    def test_reject_empty_or_placeholder_contact_before_network(self):
+        for value in (None, "", "BuffettValue Research REPLACE_WITH_REAL_EMAIL"):
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, "SEC_USER_AGENT"):
+                fetch_companyfacts(123, value, "/tmp/unused",
+                                   lambda *_args, **_kwargs: self.fail("invalid config must fail before network"))
+
     def test_reject_wrong_cik_without_cache(self):
         with tempfile.TemporaryDirectory() as temp:
             with self.assertRaises(ValueError):
