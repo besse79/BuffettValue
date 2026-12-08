@@ -27,6 +27,31 @@ Les observations MKD staged_unverified restent visibles comme non certifiées et
 permettent aucun ordre PAPER ou réel.
 
 Les API de calcul manuel, MKD seul ou fichier SEC local avec cours saisi sont désactivées.
+
+## Actualisation quotidienne de recherche
+
+`python -m buffettvalue.daily_pipeline` lit un univers externe configuré à
+`~/.config/buffettvalue/universe.json`, récupère Company Facts SEC et les
+observations MKD en lecture seule, puis écrit un rapport horodaté et `latest.json`
+dans `~/.local/state/buffettvalue/daily-research`. Chaque ligne exige un CIK,
+ticker, symbole, MIC, dates de validité, UUID MKD, devise EUR/USD et
+`identity_confirmed: true`; l'application ne déduit pas le rapprochement SEC/MKD.
+Sans SEC_USER_AGENT valide, les sources ne sont pas
+appelées et les exclusions restent visibles.
+
+Le classement est descriptif: il utilise le score de résilience FCF existant et
+montre le cutoff SEC, la provenance MKD, la fraîcheur calendrier et le motif de
+chaque exclusion. Il ne génère ni signal ni transaction. Les unités systemd dans
+`deploy/systemd/buffettvalue-daily-research@.*` sont des modèles à installer après
+déploiement contrôlé; elles ne sont ni copiées ni activées par ce changement.
+La politique de référence est `evidence/paper-data-policy-2026-12-08.md` dans
+Trading Factory. Le mode reste `RESEARCH_ONLY`; aucune création de compte ou
+écriture PAPER n'est effectuée par ce scanner.
+
+Le contrat MKD actuellement déployé ne retourne pas fournisseur, révision, version
+source, heure de publication ni séances attendues. Le scan rejette ces lignes
+avec `MKD_PROVENANCE_INCOMPLETE` jusqu'à évolution du contrat; il ne complète pas
+ces champs par déduction.
 L’ancienne interface locale python -m buffettvalue.web et le CLI DCF manuel répondent
 avec un refus; ils ne produisent aucune valorisation faute de provenance des deux sources.
 
