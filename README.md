@@ -1,3 +1,21 @@
+## Configuration du contact SEC pour systemd
+
+Le contact est absent des services actuellement observés. Le code refuse les valeurs vides ou
+malformées et n'envoie aucune requête SEC tant que le contact n'est pas valide.
+
+Pour configurer après avoir choisi votre propre adresse :
+1. Créez le fichier local ~/.config/buffettvalue/sec.env avec le User-Agent de l'application et votre vrai contact.
+   La valeur de remplacement REPLACE_WITH_REAL_EMAIL est volontairement invalide et ne doit pas être laissée telle quelle.
+2. Protégez ce fichier avec les permissions 0600; ne le versionnez pas.
+3. Installez le drop-in deploy/systemd/buffettvalue-preview-api.service.d/10-sec-contact.conf sous
+   ~/.config/systemd/user/buffettvalue-preview-api.service.d/.
+4. Exécutez systemctl --user daemon-reload, puis redémarrez uniquement le service API.
+5. Contrôlez GET /v1/paper/status, puis testez SEC après vérification de l’identité de l’émetteur.
+
+Le drop-in utilise un EnvironmentFile facultatif. En son absence, le service démarre en recherche
+et l'API renvoie 503 pour les téléchargements SEC. Vérifiez le chemin avec
+systemctl --user show buffettvalue-preview-api.service -p EnvironmentFiles; n'affichez pas les valeurs d'environnement.
+
 # BuffettValue — recherche et valorisation sourcée
 
 ## DCF en service
