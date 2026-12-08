@@ -12,6 +12,7 @@ from .fx import to_eur
 from . import sec_download
 from .sec import summarize, net_debt as sec_net_debt
 from .fundamentals import fundamental_quality
+from .paper_portfolio import read_status_from_dsn
 
 app = FastAPI(title="BuffettValue", version="1.0.0")
 
@@ -34,7 +35,7 @@ class MarketDCF(BaseModel):
 
 @app.get("/v1/paper/status")
 def paper_status():
-    """Report RESEARCH_ONLY portfolio state without connecting or mutating a DB."""
+    """Report ledger state read-only while keeping trading permanently disabled."""
     missing = []
     try:
         sec_download.validate_user_agent(os.getenv("SEC_USER_AGENT"))
@@ -43,17 +44,22 @@ def paper_status():
             "SEC_USER_AGENT is missing or invalid; configure ~/.config/buffettvalue/sec.env "
             "with your own SEC contact. Automatic SEC remains fail-closed."
         )
-    missing.append("No PAPER PostgreSQL ledger is connected to this serving API")
+    ledger = read_status_from_dsn(os.getenv("BUFFETT_PAPER_DSN"), "buffettvalue-paper-500-eur")
+    if ledger.get("status") != "AVAILABLE":
+        missing.append(ledger.get("reason", "PAPER PostgreSQL account is not initialized"))
     missing.append("No fully validated strategy signal is available for a simulation fill")
     return {
         "mode": "RESEARCH_ONLY",
         "paper_enabled": False,
         "paper_eligible": False,
-        "initial_capital_eur": "500.00",
-        "cash_eur": None,
-        "equity_eur": None,
-        "positions": [],
-        "last_valuation": None,
+        "ledger_status": ledger.get("status"),
+        "initial_capital_eur": ledger.get("initial_cash_eur", "500.00"),
+        "cash_eur": ledger.get("cash_eur"),
+        "equity_eur": ledger.get("equity_eur"),
+        "positions": ledger.get("positions", []),
+        "trade_count": ledger.get("trade_count", 0),
+        "last_trade_at": ledger.get("last_trade_at"),
+        "last_valuation": ledger.get("last_valuation"),
         "ineligibility_reasons": missing,
         "data_notice": "MKD staged_unverified observations remain unverified and are never certified here.",
     }
