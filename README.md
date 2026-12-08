@@ -48,10 +48,12 @@ La politique de référence est `evidence/paper-data-policy-2026-12-08.md` dans
 Trading Factory. Le mode reste `RESEARCH_ONLY`; aucune création de compte ou
 écriture PAPER n'est effectuée par ce scanner.
 
-Le contrat MKD actuellement déployé ne retourne pas fournisseur, révision, version
-source, heure de publication ni séances attendues. Le scan rejette ces lignes
-avec `MKD_PROVENANCE_INCOMPLETE` jusqu'à évolution du contrat; il ne complète pas
-ces champs par déduction.
+Le scan exige le contrat MKD enrichi: identité courante explicite et, par barre,
+fournisseur, révision, publication, première disponibilité, ingestion et qualité.
+Il dérive les séances avec `exchange-calendars` selon le MIC et exclut une série
+incomplète, une identité divergente, une révision dupliquée ou tout temps futur.
+Le contrat actuellement servi peut ne pas contenir ces champs; dans ce cas la
+ligne reste rejetée avec son motif et aucune donnée n'est déduite.
 L’ancienne interface locale python -m buffettvalue.web et le CLI DCF manuel répondent
 avec un refus; ils ne produisent aucune valorisation faute de provenance des deux sources.
 

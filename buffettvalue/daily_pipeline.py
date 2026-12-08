@@ -5,6 +5,7 @@ import json
 
 from .fundamentals import fundamental_quality
 from .mkd_observations import observed_history
+from .market_calendar import expected_sessions
 from .sec_download import fetch_companyfacts, validate_user_agent
 
 
@@ -59,52 +60,64 @@ def run_daily_scan(universe, *, as_of, sec_user_agent, cache_dir,
             seen_ids.add(instrument_id)
             if user_agent is None:
                 raise ValueError("SEC_CONTACT_NOT_CONFIGURED")
-            market = market_reader(
-                instrument_id, currency=currency,
-                start=now.date() - timedelta(days=14),
-                end=now.date() - timedelta(days=1), as_of=now,
-            )
+            market_start = now.date() - timedelta(days=14)
+            market_end = now.date() - timedelta(days=1)
+            market = market_reader(instrument_id, currency=currency, mic=mic.upper(),
+                                   start=market_start, end=market_end, as_of=now)
             if not isinstance(market, dict):
                 raise ValueError("MKD_RESPONSE_INVALID")
             if (market.get("instrument_id") != instrument_id
                     or market.get("paper_eligible") is not False
                     or market.get("point_in_time_verified") is not False):
                 raise ValueError("MKD_RESPONSE_PROVENANCE_INVALID")
+            identity = market.get("instrument_identity")
+            if (not isinstance(identity, dict) or identity.get("instrument_id") != instrument_id
+                    or identity.get("symbol", "").upper() != symbol.upper()
+                    or identity.get("mic", "").upper() != mic.upper()
+                    or identity.get("currency") != currency
+                    or not isinstance(identity.get("provider"), str)
+                    or identity.get("provider", "").lower() != "yahoo"):
+                raise ValueError("MKD_CURRENT_IDENTITY_MISMATCH")
+            identity_from = date.fromisoformat(identity.get("valid_from", ""))
+            identity_to = date.fromisoformat(identity["valid_to"]) if identity.get("valid_to") else None
+            if identity_from > now.date() or (identity_to is not None and identity_to <= now.date()):
+                raise ValueError("MKD_IDENTITY_NOT_CURRENT_AT_CUTOFF")
             observations = market.get("items", [])
             if not observations:
                 raise ValueError("MKD_OBSERVATION_UNAVAILABLE")
             quote = observations[-1]
             price_day = date.fromisoformat(quote["date"])
             cutoff = price_day - timedelta(days=1)
-            required_provenance = ("provider", "revision", "source_version",
-                                   "published_at", "expected_sessions_after_market")
+            required_provenance = ("provider", "revision", "published_at",
+                                   "first_available_at", "ingested_at", "observed_at")
             missing_provenance = [key for key in required_provenance if key not in quote]
             if missing_provenance:
                 raise ValueError("MKD_PROVENANCE_INCOMPLETE:" + ",".join(missing_provenance))
-            if (not isinstance(quote["provider"], str) or quote["provider"].strip().lower() != "yahoo"
-                    or type(quote["revision"]) is not int or quote["revision"] < 1
-                    or not isinstance(quote["source_version"], str) or not quote["source_version"].strip()):
-                raise ValueError("MKD_SOURCE_VERSION_OR_REVISION_INVALID")
+            if (quote["provider"] != identity["provider"]
+                    or type(quote["revision"]) is not int or quote["revision"] < 1):
+                raise ValueError("MKD_PROVIDER_OR_REVISION_INVALID")
             if quote.get("quality_status") != "staged_unverified":
                 raise ValueError("MKD_QUALITY_NOT_RESEARCH_ELIGIBLE")
             if quote.get("currency") != currency:
                 raise ValueError("MKD_CURRENCY_MISMATCH")
             observed = datetime.fromisoformat(quote["observed_at"].replace("Z", "+00:00"))
-            if observed.utcoffset() is None or observed > now or observed.date() < price_day:
-                raise ValueError("MKD_OBSERVATION_TIME_INVALID")
+            first_available = datetime.fromisoformat(quote["first_available_at"].replace("Z", "+00:00"))
+            ingested = datetime.fromisoformat(quote["ingested_at"].replace("Z", "+00:00"))
             published = datetime.fromisoformat(quote["published_at"].replace("Z", "+00:00"))
-            if published.utcoffset() is None or published > observed:
-                raise ValueError("MKD_PUBLICATION_TIME_INVALID")
-            sessions = quote.get("expected_sessions_after_market")
-            if not isinstance(sessions, list):
-                raise ValueError("MKD_CALENDAR_PROVENANCE_MISSING")
-            scheduled = [date.fromisoformat(day) for day in sessions]
-            if any(day <= price_day for day in scheduled):
-                raise ValueError("MKD_CALENDAR_PROVENANCE_INVALID")
-            if any(price_day < day <= now.date() for day in scheduled):
+            if (any(value.utcoffset() is None for value in (observed, first_available, ingested, published))
+                    or observed != first_available or published > first_available
+                    or first_available > ingested or ingested > now or observed > now
+                    or observed.date() < price_day):
+                raise ValueError("MKD_OBSERVATION_TIME_INVALID")
+            scheduled = expected_sessions(mic.upper(), market_start, market_end, as_of=now)
+            present = sorted({date.fromisoformat(item["date"]) for item in observations})
+            if len(present) != len(observations):
+                raise ValueError("MKD_REVISION_AMBIGUITY")
+            missing = sorted(set(scheduled) - set(present))
+            if missing:
+                raise ValueError("MKD_EXPECTED_SESSIONS_MISSING:" + ",".join(day.isoformat() for day in missing))
+            if not scheduled or price_day != scheduled[-1]:
                 raise ValueError("MKD_OBSERVATION_STALE_BY_CALENDAR")
-            if (now.date() - price_day).days > 14:
-                raise ValueError("MKD_OBSERVATION_STALE")
             document, cache_file = sec_fetcher(cik, user_agent, cache_dir)
             if document.get("cik") != cik:
                 raise ValueError("SEC_CIK_MISMATCH")
@@ -124,8 +137,8 @@ def run_daily_scan(universe, *, as_of, sec_user_agent, cache_dir,
                 "market": {"date": quote["date"], "close": quote["close"],
                            "quality_status": quote["quality_status"],
                            "provider": quote["provider"], "revision": quote["revision"],
-                           "source_version": quote["source_version"],
-                           "expected_sessions_after_market": sessions,
+                           "first_available_at": quote["first_available_at"],
+                           "ingested_at": quote["ingested_at"],
                            "published_at": quote.get("published_at"),
                            "observed_at": quote["observed_at"], "source": "MKD_OBSERVED"},
                 "fundamentals_cutoff": cutoff.isoformat(),
@@ -144,7 +157,7 @@ def run_daily_scan(universe, *, as_of, sec_user_agent, cache_dir,
         "reason": None if ranked else "NO_ELIGIBLE_RESEARCH_ROWS",
         "instruments_analyzed": len(rows), "ranked_count": len(ranked),
         "excluded_count": len(excluded), "ranking": ranked, "excluded": excluded,
-        "persistent_warning": "Données MKD staged_unverified: non certifiées et recherche uniquement. Aucun signal, ordre, compte ou écriture PAPER n'est créé. Toute future simulation PAPER isolée exige provenance Yahoo/version/révision, séance complète au calendrier, devise EUR/USD et horodatages non futurs.",
+        "persistent_warning": "Données MKD staged_unverified: non certifiées et recherche uniquement. Aucun signal, ordre, compte ou écriture PAPER n'est créé. Toute future simulation PAPER isolée exige identité courante, provenance fournisseur/révision/publication/première disponibilité, séance complète au calendrier, devise EUR/USD, fraîcheur et horodatages non futurs.",
         "paper": {"mode": "RESEARCH_ONLY", "paper_enabled": False,
                   "paper_eligible": False, "account_creation": False,
                   "reason": "NO_AUTOMATED_FILL_PATH_ENABLED"},
