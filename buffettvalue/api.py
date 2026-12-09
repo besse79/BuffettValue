@@ -13,6 +13,7 @@ from . import sec_download
 from .sec import summarize, net_debt as sec_net_debt
 from .fundamentals import fundamental_quality
 from .paper_portfolio import read_status_from_dsn
+from .daily_pipeline import runtime_diagnostics
 
 app = FastAPI(title="BuffettValue", version="1.0.0")
 
@@ -63,6 +64,18 @@ def paper_status():
         "ineligibility_reasons": missing,
         "data_notice": "MKD staged_unverified observations remain unverified and are never certified here.",
     }
+
+
+@app.get("/v1/research/daily/status")
+def daily_research_status():
+    """Expose persisted scanner diagnostics without running SEC/MKD requests."""
+    return runtime_diagnostics(
+        sec_user_agent=os.getenv("SEC_USER_AGENT"),
+        universe_path=os.getenv("BUFFETTVALUE_UNIVERSE"),
+        report_dir=os.getenv("BUFFETTVALUE_REPORT_DIR",
+                             str(Path.home() / ".local/state/buffettvalue/daily-research")),
+        ledger=os.getenv("BUFFETTVALUE_PAPER_DSN"),
+    )
 
 
 @app.get("/health")
