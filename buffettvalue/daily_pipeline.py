@@ -2,6 +2,7 @@
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 import json
+import os
 
 from .fundamentals import fundamental_quality
 from .mkd_observations import observed_history
@@ -151,6 +152,14 @@ def run_daily_scan(universe, *, as_of, sec_user_agent, cache_dir,
     ranked = sorted((r for r in rows if r["status"] == "RESEARCH_RANKED"),
                     key=lambda r: (-float(r["score"]), r.get("ticker") or ""))
     excluded = [r for r in rows if r["status"] != "RESEARCH_RANKED"]
+    paper_blockers = ["DCF_ENTRY_SIGNAL_NOT_COMPUTED",
+                      "DAILY_SCANNER_LEDGER_ORCHESTRATION_NOT_ENABLED"]
+    if user_agent is None:
+        paper_blockers.append("SEC_CONTACT_NOT_CONFIGURED")
+    if not os.getenv("BUFFETTVALUE_PAPER_DSN"):
+        paper_blockers.append("BUFFETTVALUE_PAPER_DSN_NOT_CONFIGURED")
+    if not ranked:
+        paper_blockers.append("NO_CURRENT_RESEARCH_RANKED_CANDIDATES")
     return {
         "as_of": now.isoformat(), "source_policy": "SEC_COMPANYFACTS_PLUS_READ_ONLY_MKD",
         "status": "OK" if ranked else "BLOCKED",
@@ -158,9 +167,10 @@ def run_daily_scan(universe, *, as_of, sec_user_agent, cache_dir,
         "instruments_analyzed": len(rows), "ranked_count": len(ranked),
         "excluded_count": len(excluded), "ranking": ranked, "excluded": excluded,
         "persistent_warning": "Données MKD staged_unverified: non certifiées et recherche uniquement. Aucun signal, ordre, compte ou écriture PAPER n'est créé. Toute future simulation PAPER isolée exige identité courante, provenance fournisseur/révision/publication/première disponibilité, séance complète au calendrier, devise EUR/USD, fraîcheur et horodatages non futurs.",
-        "paper": {"mode": "RESEARCH_ONLY", "paper_enabled": False,
-                  "paper_eligible": False, "account_creation": False,
-                  "reason": "NO_AUTOMATED_FILL_PATH_ENABLED"},
+        "paper": {"mode": "RESEARCH_ONLY", "status": "BLOCKED",
+                  "paper_enabled": False, "paper_eligible": False,
+                  "live_execution_authorized": False, "account_creation": False,
+                  "blockers": paper_blockers},
     }
 
 
