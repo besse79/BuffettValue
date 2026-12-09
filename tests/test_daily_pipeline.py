@@ -64,6 +64,10 @@ class DailyPipelineTests(unittest.TestCase):
         self.assertEqual(result["paper"]["mode"], "RESEARCH_ONLY")
         self.assertFalse(result["paper"]["paper_enabled"])
         self.assertFalse(result["paper"]["account_creation"])
+        self.assertEqual(result["paper"]["status"], "BLOCKED")
+        self.assertFalse(result["paper"]["live_execution_authorized"])
+        self.assertIn("DCF_ENTRY_SIGNAL_NOT_COMPUTED", result["paper"]["blockers"])
+        self.assertIn("BUFFETTVALUE_PAPER_DSN_NOT_CONFIGURED", result["paper"]["blockers"])
         self.assertIn("non certifiées", result["persistent_warning"])
         self.assertEqual(self.calls, [("sec", 1234567)])
 
