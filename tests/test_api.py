@@ -3,6 +3,7 @@ from fastapi.testclient import TestClient
 from buffettvalue.api import app
 import json
 from pathlib import Path
+import tempfile
 
 EXAMPLE=json.loads((Path(__file__).resolve().parents[1]/"examples/dcf-example.json").read_text())
 
@@ -26,6 +27,35 @@ class ApiTest(unittest.TestCase):
         self.assertTrue(any("BUFFETT_PAPER_DSN" in reason for reason in result["ineligibility_reasons"]))
         self.assertIsNone(result["cash_eur"])
         self.assertTrue(result["ineligibility_reasons"])
+
+    def test_daily_status_route_uses_persisted_diagnostics_and_fails_closed(self):
+        from unittest.mock import patch
+        with patch.dict("os.environ", {"SEC_USER_AGENT": "", "BUFFETTVALUE_UNIVERSE": "",
+                                       "BUFFETTVALUE_PAPER_DSN": "",
+                                       "BUFFETTVALUE_REPORT_DIR": "/tmp/no-buffett-report"}, clear=False):
+            response = self.client.get("/v1/research/daily/status")
+        self.assertEqual(response.status_code, 200)
+        result = response.json()
+        self.assertEqual(result["status"], "BLOCKED")
+        self.assertEqual(result["mode"], "RESEARCH_ONLY")
+        self.assertFalse(result["paper_enabled"])
+        self.assertFalse(result["account_creation"])
+        self.assertIn("SEC_CONTACT_NOT_CONFIGURED", result["blockers"])
+        self.assertIn("BUFFETTVALUE_UNIVERSE_NOT_CONFIGURED", result["blockers"])
+        self.assertIn("BUFFETTVALUE_PAPER_LEDGER_UNAVAILABLE", result["blockers"])
+        self.assertIn("DAILY_SCAN_REPORT_NOT_AVAILABLE", result["blockers"])
+
+    def test_daily_status_rejects_universe_without_confirmed_validity_date(self):
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as directory:
+            universe = Path(directory) / "universe.json"
+            universe.write_text(json.dumps([{"ticker": "EXAMPLE"}]), encoding="utf-8")
+            with patch.dict("os.environ", {"SEC_USER_AGENT": "", "BUFFETTVALUE_UNIVERSE": str(universe),
+                                           "BUFFETTVALUE_PAPER_DSN": "",
+                                           "BUFFETTVALUE_REPORT_DIR": str(Path(directory) / "reports")}, clear=False):
+                result = self.client.get("/v1/research/daily/status").json()
+        self.assertFalse(result["dated_universe_configured"])
+        self.assertIn("BUFFETTVALUE_UNIVERSE_INVALID_OR_UNDATED", result["blockers"])
 
     def test_served_ui_has_no_financial_example_defaults(self):
         page=(Path(__file__).resolve().parents[1]/"web/app/page.jsx").read_text()
