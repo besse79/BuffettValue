@@ -138,7 +138,7 @@ def evaluate_dcf_scenarios(*, free_cash_flow, net_debt, shares, price,
     when every supplied scenario meets the existing 25% margin-of-safety rule;
     this function never authorizes or writes a PAPER trade.
     """
-    from datetime import date, datetime
+    from datetime import date, datetime, timezone
 
     if (type(quality_score) is not int or type(quality_max_score) is not int
             or quality_max_score != 6 or not 0 <= quality_score <= quality_max_score):
@@ -149,7 +149,10 @@ def evaluate_dcf_scenarios(*, free_cash_flow, net_debt, shares, price,
     except (AttributeError, TypeError, ValueError) as exc:
         raise ValueError("filed-fact date and timezone-aware signal timestamp are required") from exc
     if (filed.isoformat() != fundamentals_filed_at or signal.tzinfo is None
-            or signal.utcoffset() is None or filed >= signal.date()):
+            or signal.utcoffset() is None):
+        raise ValueError("SEC fundamentals must have been filed before the signal date")
+    signal = signal.astimezone(timezone.utc)
+    if filed >= signal.date():
         raise ValueError("SEC fundamentals must have been filed before the signal date")
     if (not isinstance(source_accession, str)
             or not _SEC_ACCESSION.fullmatch(source_accession)):

@@ -99,3 +99,12 @@ class DCFScenarioTests(unittest.TestCase):
   future_filing = dict(self.args, fundamentals_filed_at='2026-12-01')
   with self.assertRaisesRegex(ValueError, 'filed before the signal date'):
    evaluate_dcf_scenarios(**future_filing)
+
+ def test_filing_cutoff_uses_utc_date_when_signal_offset_crosses_midnight(self):
+  offset_crossing = dict(
+   self.args,
+   fundamentals_filed_at='2026-11-30',
+   signal_at='2026-12-01T00:30:00+02:00',
+  )
+  with self.assertRaisesRegex(ValueError, 'filed before the signal date'):
+   evaluate_dcf_scenarios(**offset_crossing)
