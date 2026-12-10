@@ -62,10 +62,13 @@ class DCFAuditTest(unittest.TestCase):
 class DCFScenarioTests(unittest.TestCase):
  def setUp(self):
   self.args = dict(
-   free_cash_flow=100, net_debt=20, shares=10, price=5,
+   filed_inputs={
+    'free_cash_flow': {'value':100,'filed_at':'2025-02-15','period_end':'2024-12-31','accession':'0000001234-25-000005'},
+    'shares': {'value':10,'filed_at':'2025-02-15','period_end':'2024-12-31','accession':'0000001234-25-000005'},
+    'net_debt': {'value':20,'filed_at':'2025-02-15','period_end':'2024-12-31','accession':'0000001234-25-000005'},
+   },
+   price=5, sec_cutoff='2026-11-30',
    quality_score=5, quality_max_score=6,
-   fundamentals_filed_at='2025-02-15',
-   source_accession='0000001234-25-000005',
    signal_at='2026-12-01T21:00:00Z',
    scenarios=[
     {'name':'downside','growth':0.0,'discount':0.20,'terminal_growth':0.0,'years':5},
@@ -79,7 +82,8 @@ class DCFScenarioTests(unittest.TestCase):
   self.assertEqual(result['minimum_quality_score'], 4)
   self.assertEqual(result['minimum_margin_of_safety'], 0.25)
   self.assertEqual([row['name'] for row in result['scenarios']], ['downside','base'])
-  self.assertEqual(result['source_accession'], self.args['source_accession'])
+  self.assertEqual(result['filed_inputs']['free_cash_flow']['accession'],
+                   self.args['filed_inputs']['free_cash_flow']['accession'])
   self.assertFalse(result['paper_eligible'])
   self.assertFalse(result['live_execution_authorized'])
 
@@ -96,15 +100,15 @@ class DCFScenarioTests(unittest.TestCase):
   missing = dict(self.args, scenarios=[{'name':'base','growth':0.03}])
   with self.assertRaisesRegex(ValueError, 'explicit assumptions'):
    evaluate_dcf_scenarios(**missing)
-  future_filing = dict(self.args, fundamentals_filed_at='2026-12-01')
-  with self.assertRaisesRegex(ValueError, 'filed before the signal date'):
+  future_filing = {**self.args, 'filed_inputs':dict(self.args['filed_inputs'])}
+  future_filing['filed_inputs']['free_cash_flow'] = dict(
+   self.args['filed_inputs']['free_cash_flow'], filed_at='2026-12-01',
+   period_end='2026-06-30', accession='0000001234-26-000001')
+  with self.assertRaisesRegex(ValueError, 'outside the SEC point-in-time cutoff'):
    evaluate_dcf_scenarios(**future_filing)
 
  def test_filing_cutoff_uses_utc_date_when_signal_offset_crosses_midnight(self):
-  offset_crossing = dict(
-   self.args,
-   fundamentals_filed_at='2026-11-30',
-   signal_at='2026-12-01T00:30:00+02:00',
-  )
-  with self.assertRaisesRegex(ValueError, 'filed before the signal date'):
+  offset_crossing = dict(self.args, sec_cutoff='2026-11-30',
+                         signal_at='2026-12-01T00:30:00+02:00')
+  with self.assertRaisesRegex(ValueError, 'cutoff must precede the signal UTC date'):
    evaluate_dcf_scenarios(**offset_crossing)

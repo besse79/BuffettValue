@@ -62,22 +62,33 @@ avec un refus; ils ne produisent aucune valorisation faute de provenance des deu
 `buffettvalue.valuation.evaluate_dcf_scenarios` calcule un DCF pour chaque jeu
 d'hypothèses explicitement fourni par l'appelant. Aucun taux de croissance,
 actualisation, croissance terminale ou horizon n'a de valeur par défaut: un
-scénario incomplet est rejeté. Les valeurs intrinsèques sont des résultats de
-modèle, pas des faits SEC. L'appel doit inclure la date de dépôt SEC, son accession
-et l'horodatage du signal; un dépôt daté du jour du signal ou après celui-ci est
-refusé. L'appelant doit lier ces éléments aux faits transmis; le moteur ne vérifie
-pas lui-même cette correspondance. Le score de qualité fourni doit provenir des
-faits SEC rapprochés.
+scénario incomplet est rejeté. FCF, nombre d'actions et dette nette doivent être
+fournis avec leur valeur, période, date de dépôt et accession SEC propres. Chaque
+date de dépôt et période doivent respecter le cutoff SEC; ce cutoff doit précéder
+la date UTC du signal. Le scanner lie ces preuves aux faits Company Facts, et
+calcule le score de qualité sur la même date de coupure.
 
-Le statut `RESEARCH_GATES_PASSED` signifie uniquement que le score est au moins 4/6 et que
-la marge de sécurité atteint 25 % dans chaque scénario fourni. Ces seuils
-reprennent les contrôles du ledger. Le moteur ne choisit pas les scénarios, ne
-génère pas de signal d'achat et conserve `paper_eligible: false`. Faute d'une
-politique validée qui fixe les hypothèses, le scanner quotidien reste
-`RESEARCH_ONLY` et n'appelle pas ce moteur pour ouvrir des positions.
+Le statut `RESEARCH_GATES_PASSED` signifie uniquement que le score est au moins
+4/6 et que la marge de sécurité atteint 25 % dans chaque scénario fourni. Ces
+seuils reprennent les contrôles du ledger. Le moteur ne choisit pas les scénarios,
+ne génère pas de signal d'achat et conserve `paper_eligible: false`. Le scanner
+ne calcule cette analyse que lorsqu'une politique explicite lui est transmise;
+sinon il marque le DCF exclu avec `DCF_SCENARIO_POLICY_NOT_CONFIGURED`.
 
 evaluate reste un calculateur interne utilisé par le chemin API SEC + MKD après validation
 des sources; les exemples JSON servent aux tests et ne sont pas des données d'entreprise.
+
+Le scanner peut recevoir `--dcf-scenario-policy /path/policy.json`. Ce fichier
+doit fournir `policy_id`, `max_net_debt_age_days` (entier explicite) et une liste non vide de
+scénarios nommés, chacun avec `growth`, `discount`, `terminal_growth` et `years`.
+Aucune hypothèse DCF ni ancienneté maximale de dette nette n'est ajoutée par
+défaut. Les sorties financières ne sont calculées que pour un cours USD; les faits
+SEC en USD ne sont pas comparés à un cours EUR sans taux de change sourcé. FCF et
+actions doivent chacun dater d'au plus 550 jours, conformément aux limites
+existantes de la recherche. Les trois montants sont accompagnés de leur accession,
+date de dépôt et période; toute pièce absente, ambiguë, future ou périmée exclut
+l'évaluation avec son motif. Une évaluation DCF réussie reste recherche seule et
+ne rend pas la ligne admissible au PAPER.
 
 ## Import d'un fichier SEC Company Facts
 
