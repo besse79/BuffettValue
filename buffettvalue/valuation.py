@@ -1,5 +1,10 @@
 """Transparent DCF calculation; research only, not an execution signal."""
 from math import isfinite
+import re
+
+MIN_BUY_QUALITY_SCORE = 4
+MIN_MARGIN_OF_SAFETY = 0.25
+_SEC_ACCESSION = re.compile(r"^[0-9]{10}-[0-9]{2}-[0-9]{6}$")
 
 
 def dcf(free_cash_flow: float, growth: float, discount: float,
@@ -117,3 +122,83 @@ def sensitivity(free_cash_flow, growth, discount, terminal_growth, years,
                           'margin_of_safety': value['margin_of_safety']})
         rows.append({'growth': forecast_growth, 'cells': cells})
     return {'discount_rates': discount_rates, 'rows': rows, 'research_only': True}
+
+
+def evaluate_dcf_scenarios(*, free_cash_flow, net_debt, shares, price,
+                           quality_score, quality_max_score,
+                           fundamentals_filed_at, source_accession, signal_at,
+                           scenarios):
+    """Evaluate explicitly supplied DCF scenarios against BuffettValue's gates.
+
+    This function deliberately supplies no growth, discount-rate, terminal-growth,
+    or horizon defaults. Each scenario is a caller-visible assumption set. SEC
+    filing identifiers are required and the filing date must predate the signal
+    date. The caller remains responsible for binding that accession and date to
+    the supplied financial facts. A candidate passes the valuation gate only
+    when every supplied scenario meets the existing 25% margin-of-safety rule;
+    this function never authorizes or writes a PAPER trade.
+    """
+    from datetime import date, datetime
+
+    if (type(quality_score) is not int or type(quality_max_score) is not int
+            or quality_max_score != 6 or not 0 <= quality_score <= quality_max_score):
+        raise ValueError("invalid quality score")
+    try:
+        filed = date.fromisoformat(fundamentals_filed_at)
+        signal = datetime.fromisoformat(signal_at.replace("Z", "+00:00"))
+    except (AttributeError, TypeError, ValueError) as exc:
+        raise ValueError("filed-fact date and timezone-aware signal timestamp are required") from exc
+    if (filed.isoformat() != fundamentals_filed_at or signal.tzinfo is None
+            or signal.utcoffset() is None or filed >= signal.date()):
+        raise ValueError("SEC fundamentals must have been filed before the signal date")
+    if (not isinstance(source_accession, str)
+            or not _SEC_ACCESSION.fullmatch(source_accession)):
+        raise ValueError("valid SEC source accession is required")
+    if not isinstance(scenarios, list) or not 1 <= len(scenarios) <= 10:
+        raise ValueError("one to ten explicit DCF scenarios are required")
+
+    results = []
+    names = set()
+    for scenario in scenarios:
+        if not isinstance(scenario, dict):
+            raise ValueError("each DCF scenario must be an object")
+        name = scenario.get("name")
+        if not isinstance(name, str) or not name.strip() or name in names:
+            raise ValueError("each DCF scenario requires a unique name")
+        names.add(name)
+        required = ("growth", "discount", "terminal_growth", "years")
+        if any(key not in scenario for key in required):
+            raise ValueError("each DCF scenario requires explicit assumptions")
+        valuation = dcf(free_cash_flow, scenario["growth"], scenario["discount"],
+                        scenario["terminal_growth"], scenario["years"],
+                        net_debt, shares, price)
+        results.append({"name": name,
+                        "assumptions": {key: scenario[key] for key in required},
+                        "intrinsic_per_share": valuation["intrinsic_per_share"],
+                        "margin_of_safety": valuation["margin_of_safety"],
+                        "terminal_share_of_enterprise_value": valuation[
+                            "terminal_share_of_enterprise_value"]})
+
+    margins = [row["margin_of_safety"] for row in results]
+    worst_margin = min(margins) if all(value is not None for value in margins) else None
+    quality_pass = quality_score >= MIN_BUY_QUALITY_SCORE
+    valuation_pass = (worst_margin is not None
+                      and worst_margin >= MIN_MARGIN_OF_SAFETY)
+    return {
+        "status": "RESEARCH_GATES_PASSED" if quality_pass and valuation_pass else "EXCLUDED",
+        "reason": None if quality_pass and valuation_pass else (
+            "QUALITY_SCORE_BELOW_MINIMUM" if not quality_pass else
+            "DCF_SCENARIO_MARGIN_OF_SAFETY_BELOW_MINIMUM"),
+        "quality_score": quality_score,
+        "quality_max_score": quality_max_score,
+        "minimum_quality_score": MIN_BUY_QUALITY_SCORE,
+        "minimum_margin_of_safety": MIN_MARGIN_OF_SAFETY,
+        "worst_case_margin_of_safety": worst_margin,
+        "fundamentals_filed_at": filed.isoformat(),
+        "source_accession": source_accession,
+        "signal_at": signal.isoformat(),
+        "scenarios": results,
+        "paper_eligible": False,
+        "live_execution_authorized": False,
+        "research_only": True,
+    }

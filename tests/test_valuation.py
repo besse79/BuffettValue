@@ -1,5 +1,5 @@
 import unittest
-from buffettvalue.valuation import dcf
+from buffettvalue.valuation import dcf, evaluate_dcf_scenarios
 
 class DCFTest(unittest.TestCase):
  def test_value_and_no_trade(self):
@@ -57,3 +57,45 @@ class DCFAuditTest(unittest.TestCase):
   self.assertGreater(base['terminal_share_of_enterprise_value'], 0)
   self.assertLess(base['terminal_share_of_enterprise_value'], 1)
   self.assertIsNone(dcf(0, .03, .1, .02, 10, -50, 10, 5)['terminal_share_of_enterprise_value'])
+
+
+class DCFScenarioTests(unittest.TestCase):
+ def setUp(self):
+  self.args = dict(
+   free_cash_flow=100, net_debt=20, shares=10, price=5,
+   quality_score=5, quality_max_score=6,
+   fundamentals_filed_at='2025-02-15',
+   source_accession='0000001234-25-000005',
+   signal_at='2026-12-01T21:00:00Z',
+   scenarios=[
+    {'name':'downside','growth':0.0,'discount':0.20,'terminal_growth':0.0,'years':5},
+    {'name':'base','growth':0.03,'discount':0.15,'terminal_growth':0.01,'years':10},
+   ],
+  )
+
+ def test_all_explicit_scenarios_must_pass_existing_quality_and_mos_gates(self):
+  result = evaluate_dcf_scenarios(**self.args)
+  self.assertEqual(result['status'], 'RESEARCH_GATES_PASSED')
+  self.assertEqual(result['minimum_quality_score'], 4)
+  self.assertEqual(result['minimum_margin_of_safety'], 0.25)
+  self.assertEqual([row['name'] for row in result['scenarios']], ['downside','base'])
+  self.assertEqual(result['source_accession'], self.args['source_accession'])
+  self.assertFalse(result['paper_eligible'])
+  self.assertFalse(result['live_execution_authorized'])
+
+ def test_weakest_scenario_controls_and_low_quality_excludes(self):
+  weak = dict(self.args, price=100)
+  result = evaluate_dcf_scenarios(**weak)
+  self.assertEqual(result['status'], 'EXCLUDED')
+  self.assertEqual(result['reason'], 'DCF_SCENARIO_MARGIN_OF_SAFETY_BELOW_MINIMUM')
+  low_quality = dict(self.args, quality_score=3)
+  result = evaluate_dcf_scenarios(**low_quality)
+  self.assertEqual(result['reason'], 'QUALITY_SCORE_BELOW_MINIMUM')
+
+ def test_missing_assumptions_or_future_filing_fail_closed(self):
+  missing = dict(self.args, scenarios=[{'name':'base','growth':0.03}])
+  with self.assertRaisesRegex(ValueError, 'explicit assumptions'):
+   evaluate_dcf_scenarios(**missing)
+  future_filing = dict(self.args, fundamentals_filed_at='2026-12-01')
+  with self.assertRaisesRegex(ValueError, 'filed before the signal date'):
+   evaluate_dcf_scenarios(**future_filing)
