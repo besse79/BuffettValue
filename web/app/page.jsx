@@ -13,9 +13,10 @@ const percent=(value)=>typeof value==='number'&&Number.isFinite(value)
 
 export default function Page(){
   const [a,setA]=useState(initial);
-  const [cik,setCik]=useState('');
-  const [id,setId]=useState('');
-  const [currency,setCurrency]=useState('USD');
+  const [ticker,setTicker]=useState('');
+  const [identity,setIdentity]=useState(null);
+  const [identityError,setIdentityError]=useState('');
+  const [identityBusy,setIdentityBusy]=useState(false);
   const [result,setResult]=useState(null);
   const [error,setError]=useState('');
   const [busy,setBusy]=useState(false);
@@ -32,15 +33,27 @@ export default function Page(){
     return ()=>{active=false};
   },[]);
 
+  async function resolveTicker(){
+    setIdentityBusy(true);setIdentityError('');setIdentity(null);setResult(null);
+    try{
+      const response=await fetch('/api/identity',{method:'POST',
+        headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({ticker}),cache:'no-store'});
+      const data=await response.json();
+      if(!response.ok)throw Error(data.detail||'Résolution SEC/MKD refusée');
+      setIdentity(data);
+    }catch(err){setIdentityError(err.message)}finally{setIdentityBusy(false)}
+  }
+
   async function submit(e){
     e.preventDefault(); setBusy(true); setError(''); setResult(null);
-    if(!cik.trim()||!id.trim()){
-      setError('Un CIK SEC et un UUID MKD sont requis pour obtenir des données sourcées.');
+    if(!identity){
+      setError('Résolvez d’abord le ticker dans SEC et MKD.');
       setBusy(false); return;
     }
     try{
       const payload={
-        cik:Number(cik), instrument_id:id, currency,
+        cik:identity.cik, instrument_id:identity.instrument_id, currency:identity.currency,
         growth:Number(a.growth), discount:Number(a.discount),
         terminal_growth:Number(a.terminal_growth), years:Number(a.years)
       };
@@ -69,16 +82,18 @@ export default function Page(){
       </p>
       <form onSubmit={submit}>
         <fieldset>
-          <legend>Données SEC et MKD vérifiables</legend>
-          <label>CIK SEC<input inputMode="numeric" pattern="[0-9]{1,10}" value={cik}
-            onChange={e=>setCik(e.target.value)} placeholder="Identifiant SEC" required/></label>
-          <label>UUID de l’instrument MKD<input value={id} onChange={e=>setId(e.target.value)}
-            placeholder="UUID MKD" required/></label>
-          <label>Devise du cours MKD<select value={currency} onChange={e=>setCurrency(e.target.value)}>
-            <option>USD</option><option>EUR</option>
-          </select></label>
+          <legend>Résolution d’identité SEC et MKD</legend>
+          <label>Ticker<input value={ticker} onChange={e=>{setTicker(e.target.value.toUpperCase());setIdentity(null);setResult(null);setIdentityError('')}}
+            placeholder="AAPL" maxLength={24} required/></label>
+          <button type="button" disabled={identityBusy||!ticker.trim()} onClick={()=>void resolveTicker()}>
+            {identityBusy?'Vérification des référentiels…':'Résoudre dans SEC et MKD'}
+          </button>
+          {identityError&&<p role="alert">{identityError}</p>}
+          {identity&&<p role="status">Identité rapprochée : {identity.sec_name} · SEC CIK {identity.cik} ·
+            {identity.exchange}/{identity.mic} · MKD {identity.mkd_name} · {identity.currency} ·
+            validée au {identity.as_of}. Aucune éligibilité financière n’est déduite.</p>}
           <p>Les flux de trésorerie, la dette, le nombre d’actions et le cours proviennent de SEC et MKD.
-            Le CIK et l’UUID doivent correspondre à la même entreprise.</p>
+            La résolution est exacte et échoue en cas d’ambiguïté ou de nom discordant.</p>
         </fieldset>
         <fieldset>
           <legend>Hypothèses de projection</legend>
@@ -90,11 +105,11 @@ export default function Page(){
             </label>)}
           </div>
         </fieldset>
-        <button disabled={busy||!cik.trim()||!id.trim()}>
+        <button disabled={busy||!identity}>
           {busy?'Chargement des sources…':'Récupérer SEC + cours MKD et valoriser'}
         </button>
       </form>
-      <p>Le CIK SEC et l’UUID MKD doivent désigner la même société. L’application ne déduit pas leur correspondance.</p>
+      <p>Le rattachement ticker–CIK–MIC–UUID MKD est affiché avant le calcul et ne peut pas produire un signal ou un ordre.</p>
       {error&&<p role="alert">{error}</p>}
     </section>
     {result&&<section>

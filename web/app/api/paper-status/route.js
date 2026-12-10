@@ -1,6 +1,7 @@
 export async function GET(){
  try{
-  const response=await fetch('http://127.0.0.1:8013/v1/paper/status',{
+  const api=(process.env.BUFFETTVALUE_API_URL||'http://127.0.0.1:8013').replace(/\/$/,'');
+  const response=await fetch(api+'/v1/paper/status',{
    cache:'no-store',signal:AbortSignal.timeout(5000)
   });
   return Response.json(await response.json(),{status:response.status});

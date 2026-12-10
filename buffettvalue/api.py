@@ -5,7 +5,7 @@ from pathlib import Path
 from uuid import UUID
 from typing import Literal
 from fastapi import FastAPI, HTTPException
-from pydantic import BaseModel, ConfigDict, StrictInt, FiniteFloat
+from pydantic import BaseModel, ConfigDict, StrictInt, StrictStr, FiniteFloat
 from .__main__ import evaluate
 from .mkd_observations import observed_history
 from .fx import to_eur
@@ -14,6 +14,7 @@ from .sec import summarize, net_debt as sec_net_debt
 from .fundamentals import fundamental_quality
 from .paper_portfolio import read_status_from_dsn
 from .daily_pipeline import runtime_diagnostics
+from .identity import resolve_identity
 
 app = FastAPI(title="BuffettValue", version="1.0.0")
 
@@ -112,6 +113,36 @@ class AutomatedSecMarketDCF(BaseModel):
     discount: FiniteFloat
     terminal_growth: FiniteFloat
     years: StrictInt
+
+
+class IdentityLookup(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    ticker: StrictStr
+
+
+@app.post("/v1/identity/resolve")
+def identity_lookup(body: IdentityLookup):
+    """Resolve one ticker through SEC's directory and an exact MKD listing."""
+    try:
+        user_agent = sec_download.validate_user_agent(os.getenv("SEC_USER_AGENT"))
+    except ValueError as exc:
+        raise HTTPException(503, str(exc)) from exc
+    now = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+    try:
+        return resolve_identity(
+            ticker=body.ticker, sec_user_agent=user_agent,
+            mkd_base_url=os.getenv("MKD_API_URL", "http://127.0.0.1:8100"),
+            as_of=now, ticker_fetcher=sec_download.fetch_ticker_directory,
+        )
+    except LookupError as exc:
+        code = str(exc)
+        status = 404 if code == "SEC_TICKER_NOT_FOUND" else 409 if code in (
+            "SEC_TICKER_AMBIGUOUS", "SEC_MKD_ISSUER_NAME_MISMATCH") else 422
+        raise HTTPException(status, code) from exc
+    except OSError as exc:
+        raise HTTPException(503, "SEC or MKD identity source unavailable") from exc
+    except (ValueError, TypeError) as exc:
+        raise HTTPException(422, str(exc)) from exc
 
 
 @app.post("/v1/dcf/sec-market")

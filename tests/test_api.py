@@ -97,6 +97,38 @@ class ApiTest(unittest.TestCase):
         self.assertIn("~/.config/buffettvalue/sec.env",response.json()["detail"])
         market.assert_not_called()
 
+    def test_identity_lookup_requires_sec_contact_before_any_source_call(self):
+        from unittest.mock import patch
+        with patch.dict("os.environ", {"SEC_USER_AGENT": ""}), \
+             patch("buffettvalue.api.resolve_identity") as resolver:
+            response = self.client.post("/v1/identity/resolve", json={"ticker": "AAPL"})
+        self.assertEqual(response.status_code, 503)
+        self.assertIn("SEC_USER_AGENT", response.json()["detail"])
+        resolver.assert_not_called()
+
+    def test_identity_lookup_is_read_only_and_never_eligible(self):
+        from unittest.mock import patch
+        with patch.dict("os.environ", {"SEC_USER_AGENT": "BuffettValue Research contact@example.org",
+                                       "MKD_API_URL": "http://127.0.0.1:8100"}), \
+             patch("buffettvalue.api.resolve_identity", return_value={
+                 "ticker": "AAPL", "cik": 320193, "sec_name": "Apple Inc.",
+                 "exchange": "Nasdaq", "mic": "XNAS", "instrument_id": "e33f9e36-8645-fe53-7556-79e6ab700a5c",
+                 "mkd_name": "Apple Inc.", "currency": "USD", "as_of": "2026-12-10T08:00:00Z",
+                 "paper_eligible": False, "live_execution_authorized": False}) as resolver:
+            response = self.client.post("/v1/identity/resolve", json={"ticker": "AAPL"})
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(response.json()["paper_eligible"])
+        self.assertFalse(response.json()["live_execution_authorized"])
+        self.assertEqual(resolver.call_args.kwargs["mkd_base_url"], "http://127.0.0.1:8100")
+
+    def test_identity_lookup_rejects_ambiguous_ticker_without_guessing(self):
+        from unittest.mock import patch
+        with patch.dict("os.environ", {"SEC_USER_AGENT": "BuffettValue Research contact@example.org"}), \
+             patch("buffettvalue.api.resolve_identity", side_effect=LookupError("SEC_TICKER_AMBIGUOUS")):
+            response = self.client.post("/v1/identity/resolve", json={"ticker": "ABC"})
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.json()["detail"], "SEC_TICKER_AMBIGUOUS")
+
     def test_sec_market_rejects_invalid_projection_before_fetch(self):
         payload={"cik":320193,"instrument_id":"00000000-0000-0000-0000-000000000001",
                  "currency":"USD","growth":0.05,"discount":0.1,
