@@ -123,6 +123,12 @@ export default function Page(){
         · dépôts {result.sec.fcf.operating_filed}/{result.sec.fcf.capex_filed}
         · accession {result.sec.fcf.accession||'non fourni'}
         {result.sec.net_debt&&' · dette nette publiée le '+result.sec.net_debt.filed}</p>}
+      {result.sec?.net_debt?.value_usd!=null&&<p>
+        Dette nette SEC : {new Intl.NumberFormat('fr-FR',{maximumFractionDigits:0}).format(result.sec.net_debt.value_usd)} USD
+        · période {result.sec.net_debt.period_end}
+        · dépôt {result.sec.net_debt.filed}
+        · accession {result.sec.net_debt.accession||'non fourni'}
+      </p>}
       <p>Prix : {result.price_source||'hypothèses manuelles'}
         {result.price_eur!=null&&' · '+Number(result.price_eur).toFixed(2)+' EUR'}
         {result.price_provider&&' · fournisseur '+result.price_provider}
