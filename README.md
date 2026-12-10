@@ -57,6 +57,25 @@ ligne reste rejetée avec son motif et aucune donnée n'est déduite.
 L’ancienne interface locale python -m buffettvalue.web et le CLI DCF manuel répondent
 avec un refus; ils ne produisent aucune valorisation faute de provenance des deux sources.
 
+## Évaluation multi-scénarios DCF
+
+`buffettvalue.valuation.evaluate_dcf_scenarios` calcule un DCF pour chaque jeu
+d'hypothèses explicitement fourni par l'appelant. Aucun taux de croissance,
+actualisation, croissance terminale ou horizon n'a de valeur par défaut: un
+scénario incomplet est rejeté. Les valeurs intrinsèques sont des résultats de
+modèle, pas des faits SEC. L'appel doit inclure la date de dépôt SEC, son accession
+et l'horodatage du signal; un dépôt daté du jour du signal ou après celui-ci est
+refusé. L'appelant doit lier ces éléments aux faits transmis; le moteur ne vérifie
+pas lui-même cette correspondance. Le score de qualité fourni doit provenir des
+faits SEC rapprochés.
+
+Le statut `RESEARCH_GATES_PASSED` signifie uniquement que le score est au moins 4/6 et que
+la marge de sécurité atteint 25 % dans chaque scénario fourni. Ces seuils
+reprennent les contrôles du ledger. Le moteur ne choisit pas les scénarios, ne
+génère pas de signal d'achat et conserve `paper_eligible: false`. Faute d'une
+politique validée qui fixe les hypothèses, le scanner quotidien reste
+`RESEARCH_ONLY` et n'appelle pas ce moteur pour ouvrir des positions.
+
 evaluate reste un calculateur interne utilisé par le chemin API SEC + MKD après validation
 des sources; les exemples JSON servent aux tests et ne sont pas des données d'entreprise.
 
