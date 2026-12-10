@@ -302,47 +302,62 @@ biais de disponibilité et ne représente pas une stratégie ou un portefeuille.
 ### Dette nette issue des faits SEC (optionnelle)
 
 Pour une approximation fondée sur le bilan SEC, ajouter `"net_debt_source": "SEC"`
-aux paramètres de recherche ou au JSON CLI. Le calcul utilise exclusivement les
-faits instantanés USD `LongTermDebtCurrent`, `LongTermDebtNoncurrent` et
-`CashAndCashEquivalentsAtCarryingValue` : dette courante plus dette non courante
-moins trésorerie. Les trois valeurs doivent être non négatives, porter sur la
-même date de bilan et partager un numéro de dépôt 10-K ou 10-Q. Une composante
-absente, invalide, contradictoire ou issue d'une révision partielle rend la dette
-`UNRESOLVED` et suspend le DCF, sans revenir silencieusement à un bilan antérieur.
-Si des emprunts à court terme ou des dettes de location financière sont publiés
-sous les tags `ShortTermBorrowings`, `ShortTermDebtCurrent`,
-`FinanceLeaseLiabilityCurrent` ou `FinanceLeaseLiabilityNoncurrent`, le DCF est
-suspendu sauf si les valeurs les plus récentes sont nulles et rattachées au même
-dépôt. Leur addition pourrait compter deux fois une dette déjà incluse. Le champ
-`reason` indique `UNMODELED_DEBT_COMPONENT` et `component` nomme le tag concerné.
-La même règle s'applique aux agrégats `DebtCurrent`, `LongTermDebt`,
+aux paramètres de recherche ou au JSON CLI. Le pont utilise les montants
+instantanés en USD de dette à terme courante et non courante, papier commercial
+et passifs de location financière courants et non courants, moins la trésorerie :
+
+`LongTermDebtCurrent + LongTermDebtNoncurrent + CommercialPaper + FinanceLeaseLiabilityCurrent + FinanceLeaseLiabilityNoncurrent - CashAndCashEquivalentsAtCarryingValue`.
+
+Les trois composantes supplémentaires sont ajoutées uniquement lorsqu'elles sont
+publiées dans le même dépôt que les faits de base. Si une composante a été
+observée dans un bilan antérieur et est omise du bilan retenu, le calcul reste
+`UNRESOLVED`; elle n'est pas supposée disparue. Les montants doivent être
+non négatifs, instantanés, porter sur la même date de bilan, date de dépôt et
+accession 10-K ou 10-Q. Une composante absente du jeu de faits disponible,
+invalide, contradictoire ou issue d'une révision partielle suspend le DCF sans
+revenir silencieusement à un bilan antérieur.
+
+Les agrégats `LongTermDebt` et `FinanceLeaseLiability` sont des contrôles de
+rapprochement, jamais des montants ajoutés une seconde fois. S'ils sont publiés,
+ils doivent provenir du même dépôt et égaler respectivement les composantes de
+dette à terme et de location financière. Toute différence, accession ou date de
+dépôt différente rend le calcul `UNRESOLVED`. Les tags alternatifs ou à périmètre
+ambigu `ShortTermBorrowings`, `ShortTermDebtCurrent`, `DebtCurrent`,
 `LongTermDebtAndFinanceLeaseObligationsCurrent`,
 `LongTermDebtAndFinanceLeaseObligationsNoncurrent` et
-`LongTermDebtAndCapitalLeaseObligations` : leur périmètre peut recouper les
-composantes de la formule et ne peut pas être déduit automatiquement.
-Un bilan plus récent contenant uniquement une telle composante suspend aussi le
-calcul. Si un tag de dette non modélisée a déjà été publié pour un bilan
-antérieur, son omission du bilan retenu suspend également le calcul, même si sa
-dernière valeur était nulle ; une valeur nulle dans le même dépôt que les trois
-composantes permet de reprendre le calcul. L'absence de ces tags ne prouve pas
-l'absence d'autres dettes.
+`LongTermDebtAndCapitalLeaseObligations` restent bloquants sauf déclaration
+explicite à zéro dans le même dépôt. Le champ `reason` vaut alors
+`UNMODELED_DEBT_COMPONENT` et `component` nomme le tag. L'absence de tags ne
+prouve pas l'absence de toutes les autres obligations.
+
+La politique exclut explicitement les passifs de location opérationnelle
+(`OperatingLeaseLiabilityCurrent` et `OperatingLeaseLiabilityNoncurrent`) du
+pont de dette nette ; les flux locatifs opérationnels restent dans les flux de
+trésorerie utilisés par le DCF. Cette exclusion est documentée et affichée dans
+`excluded_operating_lease_tags`. Elle ne certifie ni l'exhaustivité ni la
+disponibilité historique des données. Le résultat reste réservé à `RESEARCH_ONLY`
+et ne rend pas un portefeuille PAPER éligible.
+
 Les dépôts du jour du prix sont exclus. L'option est incompatible avec
 `net_debt_history` ; `net_debt_usd` reste requis pour compatibilité mais n'est
 pas utilisé dans ce mode. `max_net_debt_age_days`, si fourni, mesure l'âge depuis
-la date du bilan et suspend le DCF au-delà du seuil inclus.
+la date du bilan et suspend le DCF au-delà du seuil inclus. Cette formule couvre
+uniquement les tags listés et ne transforme pas les autres présentations
+comptables en montants comparables ; l'absence d'un tag ne signifie pas une
+valeur nulle.
 
-Cette formule volontairement limitée ne couvre pas toutes les structures de dette,
-les équivalents de trésorerie ou variantes de tags ; l'absence d'un tag ne signifie
-pas une valeur nulle. Elle ne certifie ni l'exhaustivité ni la disponibilité
-historique des données et reste strictement réservée à la recherche.
-
-Lorsque le calcul est disponible, `components_usd` expose les trois montants
-retenus par tag et `reported_zero_unmodeled_components` les tags supplémentaires
-effectivement déclarés à zéro dans le même dépôt. Les tags absents de cette liste
-ne sont pas supposés nuls. Ces éléments, avec la date et le numéro de dépôt,
-permettent de rapprocher la dette nette du pont entre valeur d'entreprise et valeur
-des actions dans le DCF. Ils restent visibles si la dette devient périmée ; aucune
-preuve de rapprochement n'est émise pour une dette non résolue.
+Lorsque le calcul est disponible, `components_usd` expose les trois faits de base,
+`included_additional_debt_usd` les dettes supplémentaires effectivement incluses,
+`not_reported_additional_debt_tags` liste les tags supplémentaires absents de
+l'historique de dépôt disponible ; ils sont omis du montant, sans être affirmés
+nuls,
+`reconciled_debt_aggregates_usd` les contrôles d'agrégats et
+`reported_zero_unmodeled_components` les tags bloquants déclarés à zéro dans le
+même dépôt. Les tags absents de ces listes ne sont pas supposés nuls. Avec la date
+et l'accession, ces éléments permettent de rapprocher le pont entre valeur
+d'entreprise et valeur des actions dans le DCF. Ils restent visibles si la dette
+devient périmée ; aucune preuve de rapprochement n'est émise pour une dette non
+résolue.
 
 La section `screen.rejected` décrit aussi les observations pour lesquelles le filtre
 renvoie explicitement `false` : nombre d'intervalles avec rendement, nombre sans

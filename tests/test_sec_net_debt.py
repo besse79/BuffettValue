@@ -1,6 +1,7 @@
 import unittest
 
-from buffettvalue.sec import NET_DEBT_TAGS, UNMODELED_DEBT_TAGS, net_debt
+from buffettvalue.sec import (ADDITIONAL_DEBT_TAGS, NET_DEBT_TAGS,
+                              UNMODELED_DEBT_TAGS, net_debt)
 from test_research_cli import inputs
 from buffettvalue.research import backtest, screen_backtest
 from buffettvalue.research_cli import evaluate
@@ -50,7 +51,7 @@ class SecNetDebtTests(unittest.TestCase):
         self.assertEqual(net_debt(doc, '2027-02-15')['component'], tag)
 
     def test_aggregate_debt_tags_block_valuation_until_same_filing_zero(self):
-        tags = ('DebtCurrent', 'LongTermDebt',
+        tags = ('DebtCurrent',
                 'LongTermDebtAndFinanceLeaseObligationsCurrent',
                 'LongTermDebtAndFinanceLeaseObligationsNoncurrent',
                 'LongTermDebtAndCapitalLeaseObligations')
@@ -79,6 +80,96 @@ class SecNetDebtTests(unittest.TestCase):
                 self.assertIsNotNone(corrected['dcf'])
                 self.assertFalse(result['paper_eligible'])
                 self.assertFalse(result['point_in_time_verified'])
+
+    def test_sec_aapl_2026_balance_includes_published_debt_and_reconciles_aggregates(self):
+        doc, payload = inputs()
+        accession = '0000320193-26-000026'
+        filed = '2026-11-03'
+        end = '2026-09-26'
+        values = {
+            'LongTermDebtCurrent': 9_906_000_000,
+            'LongTermDebtNoncurrent': 68_208_000_000,
+            'CashAndCashEquivalentsAtCarryingValue': 36_305_000_000,
+            'CommercialPaper': 1_997_000_000,
+            'FinanceLeaseLiabilityCurrent': 700_000_000,
+            'FinanceLeaseLiabilityNoncurrent': 756_000_000,
+            # Cross-checks: they must reconcile and are never double counted.
+            'LongTermDebt': 78_114_000_000,
+            'FinanceLeaseLiability': 1_456_000_000,
+            # Disclosed for traceability, but excluded by the documented policy.
+            'OperatingLeaseLiabilityCurrent': 1_554_000_000,
+            'OperatingLeaseLiabilityNoncurrent': 11_358_000_000,
+        }
+        for tag, value in values.items():
+            doc['facts']['us-gaap'][tag] = {'units': {'USD': [dict(
+                val=value, filed=filed, end=end, form='10-K', accn=accession)]}}
+
+        result = net_debt(doc, filed)
+        self.assertEqual(result['status'], 'AVAILABLE')
+        self.assertEqual(result['period_end'], end)
+        self.assertEqual(result['accession'], accession)
+        self.assertEqual(result['value_usd'], 45_262_000_000)
+        self.assertEqual(result['not_reported_additional_debt_tags'], [])
+        self.assertEqual(result['included_additional_debt_usd'], {
+            'CommercialPaper': 1_997_000_000,
+            'FinanceLeaseLiabilityCurrent': 700_000_000,
+            'FinanceLeaseLiabilityNoncurrent': 756_000_000,
+        })
+        self.assertEqual(result['reconciled_debt_aggregates_usd'], {
+            'LongTermDebt': 78_114_000_000,
+            'FinanceLeaseLiability': 1_456_000_000,
+        })
+        self.assertIn('OperatingLeaseLiabilityCurrent',
+                      result['excluded_operating_lease_tags'])
+        payload.update(net_debt_source='SEC', prices=[
+            dict(date=day, price=10, currency='USD')
+            for day in ('2026-11-03', '2026-11-04', '2026-11-05')])
+        screened = evaluate(doc, payload)
+        self.assertEqual(screened['observations'][1]['net_debt']['value_usd'],
+                         45_262_000_000)
+        self.assertIsNotNone(screened['observations'][1]['dcf'])
+        self.assertTrue(screened['research_only'])
+        self.assertFalse(screened['paper_eligible'])
+        self.assertFalse(screened['point_in_time_verified'])
+
+    def test_never_reported_additional_tags_are_visible_and_not_assumed_zero(self):
+        doc = document()
+        add_balance(doc)
+        result = net_debt(doc, '2026-02-15')
+        self.assertEqual(result['status'], 'AVAILABLE')
+        self.assertEqual(result['value_usd'], 90)
+        self.assertEqual(result['not_reported_additional_debt_tags'],
+                         list(ADDITIONAL_DEBT_TAGS))
+
+    def test_reconciled_debt_aggregates_must_match_same_filing_components(self):
+        for change in (
+            {'val': 78_114_000_001},
+            {'accn': '0000320193-26-000027'},
+            {'filed': '2026-11-04'},
+        ):
+            with self.subTest(change=change):
+                doc = document()
+                accession = '0000320193-26-000026'
+                filed = '2026-11-03'
+                end = '2026-09-26'
+                values = {
+                    'LongTermDebtCurrent': 9_906_000_000,
+                    'LongTermDebtNoncurrent': 68_208_000_000,
+                    'CashAndCashEquivalentsAtCarryingValue': 36_305_000_000,
+                }
+                for tag, value in values.items():
+                    doc['facts']['us-gaap'][tag] = {'units': {'USD': [dict(
+                        val=value, filed=filed, end=end, form='10-K', accn=accession)]}}
+                aggregate = dict(val=78_114_000_000, filed=filed, end=end,
+                                 form='10-K', accn=accession)
+                aggregate.update(change)
+                doc['facts']['us-gaap']['LongTermDebt'] = {'units': {'USD': [aggregate]}}
+                result = net_debt(doc, filed)
+                if 'filed' in change:
+                    # The later filing is invisible before its filing date.
+                    self.assertEqual(result['status'], 'AVAILABLE')
+                    result = net_debt(doc, change['filed'])
+                self.assertEqual(result['status'], 'UNRESOLVED')
 
     def test_unsupported_debt_facts_cannot_be_ignored_on_same_day_or_new_period(self):
         for changes in (dict(filed='2026-02-15', end='2025-12-31'),

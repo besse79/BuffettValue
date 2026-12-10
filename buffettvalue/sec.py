@@ -7,11 +7,17 @@ CAPEX_TAGS = ("PaymentsToAcquirePropertyPlantAndEquipment",)
 SHARES_TAGS = ("CommonStockSharesOutstanding",)
 NET_DEBT_TAGS = ("LongTermDebtCurrent", "LongTermDebtNoncurrent",
                  "CashAndCashEquivalentsAtCarryingValue")
-# These obligations are not included in the three-fact bridge. Their
-# relationship to reported long-term debt cannot be inferred safely.
+ADDITIONAL_DEBT_TAGS = ("CommercialPaper", "FinanceLeaseLiabilityCurrent",
+                        "FinanceLeaseLiabilityNoncurrent")
+RECONCILED_DEBT_TAGS = {
+    "LongTermDebt": ("LongTermDebtCurrent", "LongTermDebtNoncurrent"),
+    "FinanceLeaseLiability": ("FinanceLeaseLiabilityCurrent",
+                              "FinanceLeaseLiabilityNoncurrent"),
+}
+# These tags describe alternative or overlapping debt presentations. They are
+# not included unless explicitly zero in the selected filing.
 UNMODELED_DEBT_TAGS = ("ShortTermBorrowings", "ShortTermDebtCurrent",
-                       "FinanceLeaseLiabilityCurrent", "FinanceLeaseLiabilityNoncurrent",
-                       "DebtCurrent", "LongTermDebt",
+                       "DebtCurrent",
                        "LongTermDebtAndFinanceLeaseObligationsCurrent",
                        "LongTermDebtAndFinanceLeaseObligationsNoncurrent",
                        "LongTermDebtAndCapitalLeaseObligations")
@@ -26,9 +32,15 @@ def net_debt(document, as_of):
     rows = {}
     for tag in NET_DEBT_TAGS:
         rows[tag] = _facts(document, "us-gaap", tag, "USD", as_of)
+    additional = {tag: _facts(document, "us-gaap", tag, "USD", as_of)
+                  for tag in ADDITIONAL_DEBT_TAGS}
+    aggregates = {tag: _facts(document, "us-gaap", tag, "USD", as_of)
+                  for tag in RECONCILED_DEBT_TAGS}
     extras = {tag: _facts(document, "us-gaap", tag, "USD", as_of)
               for tag in UNMODELED_DEBT_TAGS}
-    ends = [end for items in (*rows.values(), *extras.values()) for _, _, end in items]
+    ends = [end for items in (*rows.values(), *additional.values(),
+                              *aggregates.values(), *extras.values())
+            for _, _, end in items]
     if not ends:
         return {"status": "MISSING"}
     end = max(ends)
@@ -56,6 +68,34 @@ def net_debt(document, as_of):
     if (len(common) != 1 or any(item[2] != common for item in chosen)
             or len({item[1] for item in chosen}) != 1):
         return {"status": "UNRESOLVED", "period_end": end.isoformat()}
+    filed = chosen[0][1]
+    included_additional = {}
+    not_reported_additional = []
+    for tag, facts in additional.items():
+        value, reason = _same_filing_amount(facts, end, filed, common)
+        if reason:
+            return {"status": "UNRESOLVED", "period_end": end.isoformat(),
+                    "reason": reason, "component": tag}
+        if value is not None:
+            included_additional[tag] = value
+        else:
+            not_reported_additional.append(tag)
+    reconciled_aggregates = {}
+    base_values = {tag: item[0] for tag, item in zip(NET_DEBT_TAGS, chosen)}
+    for tag, component_tags in RECONCILED_DEBT_TAGS.items():
+        facts = aggregates[tag]
+        value, reason = _same_filing_amount(facts, end, filed, common)
+        if reason:
+            return {"status": "UNRESOLVED", "period_end": end.isoformat(),
+                    "reason": reason, "component": tag}
+        if value is not None:
+            expected = sum(base_values[name] if name in base_values
+                           else included_additional.get(name, 0)
+                           for name in component_tags)
+            if value != expected:
+                return {"status": "UNRESOLVED", "period_end": end.isoformat(),
+                        "reason": "DEBT_AGGREGATE_MISMATCH", "component": tag}
+            reconciled_aggregates[tag] = value
     # Do not silently omit separately disclosed obligations or add them to the
     # bridge: taxonomy definitions and company presentation may overlap. Only
     # a well-formed zero in the same filing can establish that a reported
@@ -80,14 +120,42 @@ def net_debt(document, as_of):
             return {"status": "UNRESOLVED", "period_end": end.isoformat(),
                     "reason": "UNMODELED_DEBT_COMPONENT", "component": tag}
         zero_components.append(tag)
-    value = chosen[0][0] + chosen[1][0] - chosen[2][0]
+    value = (chosen[0][0] + chosen[1][0] - chosen[2][0]
+             + sum(included_additional.values()))
     if not isfinite(value):
         return {"status": "UNRESOLVED", "period_end": end.isoformat()}
     return {"status": "AVAILABLE", "value_usd": value, "period_end": end.isoformat(),
             "filed": max(item[1] for item in chosen).isoformat(),
             "accession": sorted(common)[0],
             "components_usd": {tag: item[0] for tag, item in zip(NET_DEBT_TAGS, chosen)},
+            "included_additional_debt_usd": included_additional,
+            "not_reported_additional_debt_tags": not_reported_additional,
+            "reconciled_debt_aggregates_usd": reconciled_aggregates,
+            "excluded_operating_lease_tags": ["OperatingLeaseLiabilityCurrent",
+                                                "OperatingLeaseLiabilityNoncurrent"],
             "reported_zero_unmodeled_components": zero_components}
+
+
+def _same_filing_amount(facts, end, filed, accession):
+    """Select an optional instant amount only from the bridge's exact filing."""
+    candidates = [(row, filing) for row, filing, day in facts if day == end]
+    if not candidates:
+        if any(day < end for _, _, day in facts):
+            return None, "UNMODELED_DEBT_COMPONENT"
+        return None, None
+    latest = max(filing for _, filing in candidates)
+    latest_rows = [row for row, filing in candidates if filing == latest]
+    values = {_numeric_value(row) for row in latest_rows}
+    accessions = {row.get("accn") for row in latest_rows
+                  if isinstance(row.get("accn"), str) and row.get("accn").strip()}
+    if (latest != filed or accessions != accession or len(values) != 1
+            or None in values or next(iter(values)) < 0
+            or any(row.get("form") not in ("10-K", "10-K/A", "10-Q", "10-Q/A")
+                   or "start" in row
+                   or not isinstance(row.get("accn"), str)
+                   or not row["accn"].strip() for row in latest_rows)):
+        return None, "UNMODELED_DEBT_COMPONENT"
+    return next(iter(values)), None
 
 def _facts(document, taxonomy, tag, unit, as_of, forms=None):
     try:
