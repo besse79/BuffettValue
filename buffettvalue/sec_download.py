@@ -9,6 +9,7 @@ from .sec import summarize
 from datetime import date
 
 SEC_URL = "https://data.sec.gov/api/xbrl/companyfacts/CIK{cik:010d}.json"
+SEC_TICKERS_URL = "https://www.sec.gov/files/company_tickers_exchange.json"
 
 def validate_user_agent(user_agent):
     """Validate an explicit SEC contact before any request."""
@@ -49,6 +50,36 @@ def fetch_companyfacts(cik, user_agent, cache_dir, opener=urlopen):
         if temporary is not None:
             temporary.unlink(missing_ok=True)
     return document, target
+
+
+def fetch_ticker_directory(user_agent, opener=urlopen):
+    """Fetch the SEC's current ticker/CIK/exchange directory; fail closed on bad shape."""
+    user_agent = validate_user_agent(user_agent)
+    req = Request(SEC_TICKERS_URL, headers={
+        "User-Agent": user_agent, "Accept": "application/json"})
+    with opener(req, timeout=25) as response:
+        payload = response.read(5_000_001)
+    if len(payload) > 5_000_000:
+        raise ValueError("SEC ticker directory exceeds size limit")
+    document = json.loads(payload)
+    if not isinstance(document, dict) or document.get("fields") != ["cik", "name", "ticker", "exchange"]:
+        raise ValueError("SEC ticker directory schema mismatch")
+    rows = document.get("data")
+    if not isinstance(rows, list) or not rows or len(rows) > 100_000:
+        raise ValueError("SEC ticker directory data invalid")
+    normalized = []
+    for row in rows:
+        if (not isinstance(row, list) or len(row) != 4
+                or type(row[0]) is not int or not 1 <= row[0] <= 9_999_999_999
+                or not all(isinstance(value, str) and value.strip()
+                           for value in row[1:3])
+                or (row[3] is not None and
+                    (not isinstance(row[3], str) or not row[3].strip()))):
+            raise ValueError("SEC ticker directory contains an invalid row")
+        normalized.append({"cik": row[0], "name": row[1].strip(),
+                           "ticker": row[2].strip().upper(),
+                           "exchange": row[3].strip() if isinstance(row[3], str) else None})
+    return normalized
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Download SEC Company Facts and summarize filed FCF")
