@@ -7,15 +7,144 @@ import os
 from .fundamentals import fundamental_quality
 from .mkd_observations import observed_history
 from .market_calendar import expected_sessions, identity_contains
+from .sec import net_debt as sec_net_debt, summarize as sec_summary
 from .sec_download import fetch_companyfacts, validate_user_agent
+from .valuation import evaluate_dcf_scenarios
+
+MAX_DCF_FCF_AGE_DAYS = 550
+MAX_DCF_SHARES_AGE_DAYS = 550
+
+
+def _daily_dcf_evaluation(document, *, quality, cutoff, signal_at, price_day,
+                          price, currency, scenario_policy, market_evidence):
+    """Evaluate research DCF only from same-cutoff, accession-bound SEC facts."""
+    blocked = {"status": "EXCLUDED", "paper_eligible": False,
+               "live_execution_authorized": False}
+    if not isinstance(scenario_policy, dict):
+        return dict(blocked, reason="DCF_SCENARIO_POLICY_NOT_CONFIGURED")
+    policy_id = scenario_policy.get("policy_id")
+    scenarios = scenario_policy.get("scenarios")
+    if not isinstance(policy_id, str) or not policy_id.strip():
+        return dict(blocked, reason="DCF_SCENARIO_POLICY_ID_REQUIRED")
+    if not isinstance(scenarios, list) or not scenarios:
+        return dict(blocked, reason="DCF_SCENARIOS_REQUIRED")
+    max_net_debt_age_days = scenario_policy.get("max_net_debt_age_days")
+    if type(max_net_debt_age_days) is not int or max_net_debt_age_days < 0:
+        return dict(blocked, reason="DCF_MAX_NET_DEBT_AGE_DAYS_REQUIRED")
+    if currency != "USD":
+        return dict(blocked, reason="DCF_SEC_USD_MARKET_CURRENCY_MISMATCH")
+
+    facts = sec_summary(document, cutoff)
+    annual_fcf = facts.get("annual_fcf") or []
+    if facts.get("latest_fcf_status") != "AVAILABLE" or not annual_fcf:
+        reason = ("DCF_FCF_MISSING" if facts.get("latest_fcf_status") == "MISSING"
+                  else "DCF_FCF_UNRESOLVED")
+        return dict(blocked, reason=reason)
+    latest_fcf = annual_fcf[-1]
+    if (latest_fcf.get("provenance_complete") is not True
+            or latest_fcf.get("accession") is None
+            or latest_fcf.get("operating_filed") != latest_fcf.get("capex_filed")):
+        return dict(blocked, reason="DCF_FCF_FILING_PROVENANCE_INCOMPLETE")
+    try:
+        fcf_end = date.fromisoformat(latest_fcf["period_end"])
+        fcf_age = (price_day - fcf_end).days
+    except (KeyError, TypeError, ValueError):
+        return dict(blocked, reason="DCF_FCF_PERIOD_INVALID")
+    if fcf_age < 0 or fcf_age > MAX_DCF_FCF_AGE_DAYS:
+        return dict(blocked, reason="DCF_FCF_STALE")
+
+    shares = facts.get("shares")
+    if facts.get("shares_status") == "MISSING":
+        return dict(blocked, reason="DCF_SHARES_MISSING")
+    if facts.get("shares_status") != "AVAILABLE" or shares is None:
+        return dict(blocked, reason="DCF_SHARES_UNRESOLVED")
+    share_accessions = shares.get("accessions")
+    if (shares.get("provenance_complete") is not True
+            or not isinstance(share_accessions, list) or len(share_accessions) != 1):
+        return dict(blocked, reason="DCF_SHARES_FILING_PROVENANCE_AMBIGUOUS")
+    try:
+        shares_end = date.fromisoformat(shares["end"])
+        shares_age = (price_day - shares_end).days
+    except (KeyError, TypeError, ValueError):
+        return dict(blocked, reason="DCF_SHARES_PERIOD_INVALID")
+    if shares_age < 0 or shares_age > MAX_DCF_SHARES_AGE_DAYS:
+        return dict(blocked, reason="DCF_SHARES_STALE")
+
+    debt = sec_net_debt(document, cutoff)
+    if debt.get("status") == "MISSING":
+        return dict(blocked, reason="DCF_NET_DEBT_MISSING")
+    if debt.get("status") != "AVAILABLE":
+        return dict(blocked, reason="DCF_NET_DEBT_UNRESOLVED",
+                    debt_reason=debt.get("reason"), debt_component=debt.get("component"))
+    try:
+        debt_end = date.fromisoformat(debt["period_end"])
+        debt_age = (price_day - debt_end).days
+    except (KeyError, TypeError, ValueError):
+        return dict(blocked, reason="DCF_NET_DEBT_PERIOD_INVALID")
+    if debt_age < 0 or debt_age > max_net_debt_age_days:
+        return dict(blocked, reason="DCF_NET_DEBT_STALE")
+
+    filed_inputs = {
+        "free_cash_flow": {
+            "value": latest_fcf["free_cash_flow_usd"],
+            "filed_at": latest_fcf["operating_filed"],
+            "period_end": latest_fcf["period_end"],
+            "accession": latest_fcf["accession"],
+            "components": {
+                "period_start": latest_fcf["period_start"],
+                "operating_cash_flow_usd": latest_fcf["operating_cash_flow_usd"],
+                "capex_usd": latest_fcf["capex_usd"],
+            },
+        },
+        "shares": {
+            "value": shares["value"], "filed_at": shares["filed"],
+            "period_end": shares["end"], "accession": share_accessions[0],
+        },
+        "net_debt": {
+            "value": debt["value_usd"], "filed_at": debt["filed"],
+            "period_end": debt["period_end"], "accession": debt["accession"],
+            "components": {
+                "components_usd": debt["components_usd"],
+                "included_additional_debt_usd": debt["included_additional_debt_usd"],
+                "not_reported_additional_debt_tags": debt[
+                    "not_reported_additional_debt_tags"],
+                "reconciled_debt_aggregates_usd": debt[
+                    "reconciled_debt_aggregates_usd"],
+                "reported_zero_unmodeled_components": debt[
+                    "reported_zero_unmodeled_components"],
+            },
+        },
+    }
+    try:
+        result = evaluate_dcf_scenarios(
+            filed_inputs=filed_inputs, price=price,
+            quality_score=quality.get("score"),
+            quality_max_score=quality.get("max_score"), sec_cutoff=cutoff,
+            signal_at=signal_at, scenarios=scenarios,
+        )
+    except (ValueError, KeyError, TypeError, OverflowError) as exc:
+        return dict(blocked, reason="DCF_SCENARIO_INPUT_INVALID", detail=str(exc))
+    result["policy_id"] = policy_id
+    result["fundamental_age_days"] = {
+        "free_cash_flow": fcf_age, "shares": shares_age, "net_debt": debt_age,
+    }
+    result["freshness_limits_days"] = {
+        "free_cash_flow": MAX_DCF_FCF_AGE_DAYS,
+        "shares": MAX_DCF_SHARES_AGE_DAYS,
+        "net_debt": max_net_debt_age_days,
+    }
+    result["source_currency"] = "USD"
+    result["market_price_evidence"] = market_evidence
+    return result
 
 
 def run_daily_scan(universe, *, as_of, sec_user_agent, cache_dir,
-                   sec_fetcher=fetch_companyfacts, market_reader=observed_history):
-    """Refresh explicitly mapped issuers and rank only provenance-complete SEC facts.
+                   sec_fetcher=fetch_companyfacts, market_reader=observed_history,
+                   dcf_scenario_policy=None):
+    """Refresh mapped issuers, rank SEC quality, and optionally evaluate DCF scenarios.
 
-    The universe must be operator-provided and confirm each SEC CIK/MKD UUID pair.
-    The output is descriptive research; PAPER remains disabled and no ledger is opened.
+    A DCF scenario policy is caller-provided, with no default assumptions. Its
+    output is descriptive research; PAPER remains disabled and no ledger opens.
     """
     if not isinstance(as_of, datetime) or as_of.utcoffset() is None:
         raise ValueError("as_of must be a timezone-aware timestamp")
@@ -140,6 +269,20 @@ def run_daily_scan(universe, *, as_of, sec_user_agent, cache_dir,
             score = resilience.get("score") if isinstance(resilience, dict) else None
             if profile.get("status") != "AVAILABLE" or score is None:
                 raise ValueError(profile.get("reason") or "SEC_FUNDAMENTALS_UNRESOLVED")
+            dcf_result = _daily_dcf_evaluation(
+                document, quality=resilience, cutoff=cutoff.isoformat(),
+                signal_at=now.isoformat(), price_day=price_day,
+                price=quote.get("close"), currency=currency,
+                scenario_policy=dcf_scenario_policy,
+                market_evidence={
+                    "source": "MKD_OBSERVED", "date": quote["date"],
+                    "price": quote["close"], "currency": currency,
+                    "provider": quote["provider"], "revision": quote["revision"],
+                    "published_at": quote["published_at"],
+                    "first_available_at": quote["first_available_at"],
+                    "observed_at": quote["observed_at"],
+                },
+            )
             row.update({
                 "status": "RESEARCH_RANKED", "reason": "DESCRIPTIVE_QUALITY_RANK_ONLY",
                 "instrument_id": instrument_id, "cik": cik, "currency": currency,
@@ -156,6 +299,7 @@ def run_daily_scan(universe, *, as_of, sec_user_agent, cache_dir,
                            "published_at": quote.get("published_at"),
                            "observed_at": quote["observed_at"], "source": "MKD_OBSERVED"},
                 "fundamentals_cutoff": cutoff.isoformat(),
+                "dcf": dcf_result,
                 "sec_cache_file": Path(cache_file).name,
                 "paper_eligible": False,
             })
@@ -305,6 +449,8 @@ def main(argv=None):
     parser.add_argument("--cache-dir", default=os.getenv("SEC_CACHE_DIR", str(Path.home()/".cache/buffettvalue/sec")))
     parser.add_argument("--output", default="-")
     parser.add_argument("--output-dir", default=os.getenv("BUFFETTVALUE_REPORT_DIR"))
+    parser.add_argument("--dcf-scenario-policy", default=None,
+                        help="explicit JSON policy with scenario assumptions; no defaults are applied")
     args = parser.parse_args(argv)
     now = datetime.now(timezone.utc)
     if not args.universe:
@@ -316,15 +462,41 @@ def main(argv=None):
         try:
             with open(args.universe, encoding="utf-8") as handle:
                 universe = json.load(handle)
-            result = run_daily_scan(universe, as_of=now,
-                                    sec_user_agent=os.getenv("SEC_USER_AGENT"),
-                                    cache_dir=args.cache_dir)
         except (OSError, ValueError, TypeError) as exc:
             result = {"status": "BLOCKED", "as_of": now.isoformat(),
                       "reason": "UNIVERSE_CONFIGURATION_INVALID",
                       "detail": type(exc).__name__,
                       "paper": {"mode": "RESEARCH_ONLY", "paper_enabled": False,
                                 "paper_eligible": False, "account_creation": False}}
+        else:
+            scenario_policy = None
+            policy_error = None
+            if args.dcf_scenario_policy:
+                try:
+                    with open(args.dcf_scenario_policy, encoding="utf-8") as handle:
+                        scenario_policy = json.load(handle)
+                    if not isinstance(scenario_policy, dict):
+                        policy_error = "DCF_SCENARIO_POLICY_MUST_BE_AN_OBJECT"
+                except (OSError, ValueError, TypeError):
+                    policy_error = "DCF_SCENARIO_POLICY_INVALID_OR_UNREADABLE"
+            if policy_error:
+                result = {"status": "BLOCKED", "as_of": now.isoformat(),
+                          "reason": policy_error,
+                          "paper": {"mode": "RESEARCH_ONLY", "paper_enabled": False,
+                                    "paper_eligible": False, "account_creation": False}}
+            else:
+                try:
+                    result = run_daily_scan(
+                        universe, as_of=now,
+                        sec_user_agent=os.getenv("SEC_USER_AGENT"),
+                        cache_dir=args.cache_dir,
+                        dcf_scenario_policy=scenario_policy)
+                except (OSError, ValueError, TypeError) as exc:
+                    result = {"status": "BLOCKED", "as_of": now.isoformat(),
+                              "reason": "DAILY_SCAN_CONFIGURATION_INVALID",
+                              "detail": type(exc).__name__,
+                              "paper": {"mode": "RESEARCH_ONLY", "paper_enabled": False,
+                                        "paper_eligible": False, "account_creation": False}}
     output = json.dumps(result, indent=2, ensure_ascii=False, allow_nan=False) + "\n"
     if args.output_dir:
         persist_report(result, args.output_dir)

@@ -124,19 +124,17 @@ def sensitivity(free_cash_flow, growth, discount, terminal_growth, years,
     return {'discount_rates': discount_rates, 'rows': rows, 'research_only': True}
 
 
-def evaluate_dcf_scenarios(*, free_cash_flow, net_debt, shares, price,
-                           quality_score, quality_max_score,
-                           fundamentals_filed_at, source_accession, signal_at,
-                           scenarios):
+def evaluate_dcf_scenarios(*, filed_inputs, price, quality_score,
+                           quality_max_score, sec_cutoff, signal_at, scenarios):
     """Evaluate explicitly supplied DCF scenarios against BuffettValue's gates.
 
     This function deliberately supplies no growth, discount-rate, terminal-growth,
     or horizon defaults. Each scenario is a caller-visible assumption set. SEC
-    filing identifiers are required and the filing date must predate the signal
-    date. The caller remains responsible for binding that accession and date to
-    the supplied financial facts. A candidate passes the valuation gate only
-    when every supplied scenario meets the existing 25% margin-of-safety rule;
-    this function never authorizes or writes a PAPER trade.
+    FCF, shares, and net-debt values each carry their own filed date, period end,
+    and SEC accession. All facts must be available by the stated cutoff and the
+    cutoff must precede the signal date. A candidate passes the valuation gate
+    only when every supplied scenario meets the existing 25% margin-of-safety
+    rule; this function never authorizes or writes a PAPER trade.
     """
     from datetime import date, datetime, timezone
 
@@ -144,19 +142,52 @@ def evaluate_dcf_scenarios(*, free_cash_flow, net_debt, shares, price,
             or quality_max_score != 6 or not 0 <= quality_score <= quality_max_score):
         raise ValueError("invalid quality score")
     try:
-        filed = date.fromisoformat(fundamentals_filed_at)
+        cutoff = date.fromisoformat(sec_cutoff)
         signal = datetime.fromisoformat(signal_at.replace("Z", "+00:00"))
     except (AttributeError, TypeError, ValueError) as exc:
-        raise ValueError("filed-fact date and timezone-aware signal timestamp are required") from exc
-    if (filed.isoformat() != fundamentals_filed_at or signal.tzinfo is None
+        raise ValueError("SEC cutoff and timezone-aware signal timestamp are required") from exc
+    if (cutoff.isoformat() != sec_cutoff or signal.tzinfo is None
             or signal.utcoffset() is None):
-        raise ValueError("SEC fundamentals must have been filed before the signal date")
+        raise ValueError("invalid SEC cutoff or signal timestamp")
     signal = signal.astimezone(timezone.utc)
-    if filed >= signal.date():
-        raise ValueError("SEC fundamentals must have been filed before the signal date")
-    if (not isinstance(source_accession, str)
-            or not _SEC_ACCESSION.fullmatch(source_accession)):
-        raise ValueError("valid SEC source accession is required")
+    if cutoff >= signal.date():
+        raise ValueError("SEC cutoff must precede the signal UTC date")
+    if not isinstance(filed_inputs, dict) or set(filed_inputs) != {
+            "free_cash_flow", "shares", "net_debt"}:
+        raise ValueError("FCF, shares, and net-debt filed inputs are required")
+    normalized_inputs = {}
+    for name, fact in filed_inputs.items():
+        if not isinstance(fact, dict):
+            raise ValueError(f"{name} filed input must be an object")
+        try:
+            filed = date.fromisoformat(fact["filed_at"])
+            period_end = date.fromisoformat(fact["period_end"])
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ValueError(f"{name} requires filed_at and period_end dates") from exc
+        accession = fact.get("accession")
+        if (filed.isoformat() != fact["filed_at"]
+                or period_end.isoformat() != fact["period_end"]
+                or not isinstance(accession, str)
+                or not _SEC_ACCESSION.fullmatch(accession)):
+            raise ValueError(f"{name} requires valid SEC filing provenance")
+        value = fact.get("value")
+        if (isinstance(value, bool) or not isinstance(value, (int, float))
+                or not isfinite(value)):
+            raise ValueError(f"{name} requires a finite filed value")
+        if filed > cutoff or filed >= signal.date() or period_end > cutoff:
+            raise ValueError(f"{name} fact is outside the SEC point-in-time cutoff")
+        normalized_inputs[name] = {
+            "value": value, "filed_at": filed.isoformat(),
+            "period_end": period_end.isoformat(), "accession": accession,
+        }
+        if "components" in fact:
+            if not isinstance(fact["components"], dict):
+                raise ValueError(f"{name} filed components must be an object")
+            normalized_inputs[name]["components"] = fact["components"]
+
+    free_cash_flow = normalized_inputs["free_cash_flow"]["value"]
+    shares = normalized_inputs["shares"]["value"]
+    net_debt = normalized_inputs["net_debt"]["value"]
     if not isinstance(scenarios, list) or not 1 <= len(scenarios) <= 10:
         raise ValueError("one to ten explicit DCF scenarios are required")
 
@@ -197,10 +228,11 @@ def evaluate_dcf_scenarios(*, free_cash_flow, net_debt, shares, price,
         "minimum_quality_score": MIN_BUY_QUALITY_SCORE,
         "minimum_margin_of_safety": MIN_MARGIN_OF_SAFETY,
         "worst_case_margin_of_safety": worst_margin,
-        "fundamentals_filed_at": filed.isoformat(),
-        "source_accession": source_accession,
+        "sec_cutoff": cutoff.isoformat(),
+        "filed_inputs": normalized_inputs,
         "signal_at": signal.isoformat(),
         "scenarios": results,
+        "signal_generated": False,
         "paper_eligible": False,
         "live_execution_authorized": False,
         "research_only": True,
