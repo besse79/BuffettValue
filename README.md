@@ -99,10 +99,10 @@ Le rapport affiche les flux de trésorerie annuels, les investissements, le FCF 
 
 ## Collecte SEC automatique (première étape)
 
-La SEC impose un User-Agent identifiant l'application et une adresse de contact. Renseigner **son propre** contact :
+La SEC impose un User-Agent identifiant l'application et une adresse de contact. Le runtime BuffettValue accepte uniquement le User-Agent explicitement autorisé pour Trading Factory :
 
 ```bash
-export SEC_USER_AGENT='BuffettValue Research votre-adresse@example.com'
+export SEC_USER_AGENT='Hermes Digital Consulting besse.niort@gmail.com'
 python3 -m buffettvalue.sec_download --cik 320193 --as-of 2026-06-30
 ```
 
