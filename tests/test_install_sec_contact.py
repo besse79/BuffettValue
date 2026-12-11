@@ -10,7 +10,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 INSTALLER = REPO / "scripts" / "install_sec_contact.sh"
-APPROVED = "Hermes Digital Consulting sec-qa@hermes-digital.dev"
+APPROVED = "Hermes Digital Consulting besse.niort@gmail.com"
 
 
 class InstallSecContactTests(unittest.TestCase):
@@ -76,6 +76,14 @@ class InstallSecContactTests(unittest.TestCase):
         self.source.write_text("SEC_USER_AGENT=replace-me\n")
         result = self.run_installer()
         self.assertNotEqual(result.returncode, 0)
+        self.assertFalse((self.home / ".config/buffettvalue/sec.env").exists())
+        self.assertFalse(self.log.exists())
+
+    def test_rejects_old_qa_contact_without_installing(self) -> None:
+        self.source.write_text("SEC_USER_AGENT=Hermes Digital Consulting sec-qa@hermes-digital.dev\n")
+        result = self.run_installer()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("founder-approved SEC User-Agent", result.stderr)
         self.assertFalse((self.home / ".config/buffettvalue/sec.env").exists())
         self.assertFalse(self.log.exists())
 

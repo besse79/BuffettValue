@@ -17,8 +17,8 @@ fail() { printf 'SEC contact setup failed: %s\n' "$1" >&2; exit 1; }
 # Validate the exact founder-approved identity without printing or sourcing the file.
 python3 - "$source_file" <<'PY' || exit 1
 import sys
-import re
 path = sys.argv[1]
+approved = "Hermes Digital Consulting besse.niort@gmail.com"
 values = []
 with open(path, encoding="utf-8") as source:
     for raw in source:
@@ -31,13 +31,9 @@ with open(path, encoding="utf-8") as source:
             if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
                 value = value[1:-1]
             values.append(value)
-email_re = re.compile(r"[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+")
-valid = len(values) == 1 and len(values[0]) >= 12 and len(email_re.findall(values[0])) == 1
-if valid:
-    value = values[0].lower()
-    valid = not any(token in value for token in ("replace_with", "example.com", "example.org", "example.net", ".invalid", ".local"))
+valid = len(values) == 1 and values[0] == approved
 if not valid:
-    print("SEC contact setup failed: source must contain one non-placeholder SEC User-Agent with a contact address", file=sys.stderr)
+    print("SEC contact setup failed: source must contain the founder-approved SEC User-Agent", file=sys.stderr)
     raise SystemExit(1)
 PY
 
