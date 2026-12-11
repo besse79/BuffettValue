@@ -1,6 +1,7 @@
 """Fail-closed daily Buffett research refresh; no account or order writes."""
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
+from hashlib import sha256
 import json
 import os
 
@@ -125,6 +126,7 @@ def _daily_dcf_evaluation(document, *, quality, cutoff, signal_at, price_day,
     except (ValueError, KeyError, TypeError, OverflowError) as exc:
         return dict(blocked, reason="DCF_SCENARIO_INPUT_INVALID", detail=str(exc))
     result["policy_id"] = policy_id
+    result["sec_cutoff"] = cutoff
     result["fundamental_age_days"] = {
         "free_cash_flow": fcf_age, "shares": shares_age, "net_debt": debt_age,
     }
@@ -135,7 +137,46 @@ def _daily_dcf_evaluation(document, *, quality, cutoff, signal_at, price_day,
     }
     result["source_currency"] = "USD"
     result["market_price_evidence"] = market_evidence
+    result["stop_loss_fraction"] = scenario_policy.get("stop_loss_fraction")
     return result
+
+
+def _candidate_signal(*, item, dcf_result, quote, signal_at):
+    """Create a deterministic, research-labelled BUY candidate after DCF gates."""
+    if dcf_result.get("status") != "RESEARCH_GATES_PASSED":
+        return None
+    scenarios = dcf_result.get("scenarios", [])
+    intrinsic = min((row.get("intrinsic_per_share") for row in scenarios), default=None)
+    if not isinstance(intrinsic, (int, float)) or intrinsic <= 0:
+        return None
+    price = quote["close"]
+    margin = (intrinsic - price) / intrinsic
+    policy_id = dcf_result.get("policy_id")
+    identity = f"{item['instrument_id']}|{quote['date']}|{policy_id}|DCF_BUY"
+    key = sha256(identity.encode("utf-8")).hexdigest()
+    filed_at = max(fact["filed_at"] for fact in dcf_result["filed_inputs"].values())
+    warning = "staged_unverified — simulation PAPER uniquement, non certifiée."
+    return {
+        "signal_key": key, "side": "BUY", "status": "CANDIDATE",
+        "instrument_id": item["instrument_id"], "symbol": item.get("symbol"),
+        "mic": item.get("mic"), "currency": item.get("currency"),
+        "identity_valid_from": item.get("valid_from"),
+        "identity_valid_to": item.get("valid_to"),
+        "signal_at": signal_at, "signal_market_date": quote["date"],
+        "sec_cutoff": dcf_result.get("sec_cutoff"),
+        "reference_price": price, "source": "MKD_OBSERVED",
+        "provider": dcf_result.get("market_price_evidence", {}).get("provider"),
+        "quality_score": dcf_result["quality_score"],
+        "quality_max_score": dcf_result["quality_max_score"],
+        "dcf_intrinsic_value": intrinsic, "margin_of_safety": margin,
+        "fundamentals_filed_at": filed_at,
+        "filed_inputs": dcf_result["filed_inputs"],
+        "scenarios": scenarios, "policy_id": policy_id,
+        "stop_loss_fraction": dcf_result.get("stop_loss_fraction"),
+        "market_evidence": dcf_result.get("market_price_evidence"),
+        "warning": warning, "simulation_only": True,
+        "paper_eligible": False, "live_execution_authorized": False,
+    }
 
 
 def run_daily_scan(universe, *, as_of, sec_user_agent, cache_dir,
@@ -156,6 +197,7 @@ def run_daily_scan(universe, *, as_of, sec_user_agent, cache_dir,
     if not isinstance(universe, list):
         raise ValueError("universe must be an explicitly configured list")
     rows = []
+    candidate_signals = []
     seen_ciks, seen_ids = set(), set()
     for item in universe if isinstance(universe, list) else []:
         ticker = item.get("ticker") if isinstance(item, dict) else None
@@ -275,14 +317,20 @@ def run_daily_scan(universe, *, as_of, sec_user_agent, cache_dir,
                 price=quote.get("close"), currency=currency,
                 scenario_policy=dcf_scenario_policy,
                 market_evidence={
+                    **quote,
                     "source": "MKD_OBSERVED", "date": quote["date"],
                     "price": quote["close"], "currency": currency,
-                    "provider": quote["provider"], "revision": quote["revision"],
+                    "instrument_id": instrument_id, "symbol": symbol.upper(),
+                    "mic": mic.upper(), "identity_valid_from": valid_from.isoformat(),
+                    "identity_valid_to": valid_to.isoformat() if valid_to else None,
                     "published_at": quote["published_at"],
                     "first_available_at": quote["first_available_at"],
                     "observed_at": quote["observed_at"],
                 },
             )
+            candidate = _candidate_signal(
+                item=item, dcf_result=dcf_result, quote=quote,
+                signal_at=now.isoformat())
             row.update({
                 "status": "RESEARCH_RANKED", "reason": "DESCRIPTIVE_QUALITY_RANK_ONLY",
                 "instrument_id": instrument_id, "cik": cik, "currency": currency,
@@ -300,17 +348,22 @@ def run_daily_scan(universe, *, as_of, sec_user_agent, cache_dir,
                            "observed_at": quote["observed_at"], "source": "MKD_OBSERVED"},
                 "fundamentals_cutoff": cutoff.isoformat(),
                 "dcf": dcf_result,
+                "candidate_signal": candidate,
                 "sec_cache_file": Path(cache_file).name,
                 "paper_eligible": False,
             })
+            if candidate is not None:
+                candidate_signals.append(candidate)
         except (OSError, ValueError, KeyError, TypeError, AttributeError, OverflowError) as exc:
             row["reason"] = str(exc) or "SOURCE_OR_PROVENANCE_UNAVAILABLE"
         rows.append(row)
     ranked = sorted((r for r in rows if r["status"] == "RESEARCH_RANKED"),
                     key=lambda r: (-float(r["score"]), r.get("ticker") or ""))
     excluded = [r for r in rows if r["status"] != "RESEARCH_RANKED"]
-    paper_blockers = ["DCF_ENTRY_SIGNAL_NOT_COMPUTED",
+    paper_blockers = ["PAPER_CYCLE_DISABLED_BY_DEFAULT",
                       "DAILY_SCANNER_LEDGER_ORCHESTRATION_NOT_ENABLED"]
+    if not candidate_signals:
+        paper_blockers.append("NO_QUALIFIED_DCF_CANDIDATE_SIGNALS")
     if user_agent is None:
         paper_blockers.append("SEC_CONTACT_NOT_CONFIGURED")
     if not os.getenv("BUFFETTVALUE_PAPER_DSN"):
@@ -323,7 +376,8 @@ def run_daily_scan(universe, *, as_of, sec_user_agent, cache_dir,
         "reason": None if ranked else "NO_ELIGIBLE_RESEARCH_ROWS",
         "instruments_analyzed": len(rows), "ranked_count": len(ranked),
         "excluded_count": len(excluded), "ranking": ranked, "excluded": excluded,
-        "persistent_warning": "Données MKD staged_unverified: non certifiées et recherche uniquement. Aucun signal, ordre, compte ou écriture PAPER n'est créé. Toute future simulation PAPER isolée exige identité courante, provenance fournisseur/révision/publication/première disponibilité, séance complète au calendrier, devise EUR/USD, fraîcheur et horodatages non futurs.",
+        "candidate_signals": candidate_signals,
+        "persistent_warning": "Données MKD staged_unverified: non certifiées; tout candidat demeure recherche et simulation PAPER uniquement. Aucun ordre, compte ou fill PAPER n'est créé par le scanner. Toute simulation exige identité courante, provenance fournisseur/révision/publication/première disponibilité, séance complète au calendrier, devise EUR/USD, fraîcheur et horodatages non futurs.",
         "paper": {"mode": "RESEARCH_ONLY", "status": "BLOCKED",
                   "paper_enabled": False, "paper_eligible": False,
                   "live_execution_authorized": False, "account_creation": False,

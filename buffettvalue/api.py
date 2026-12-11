@@ -60,10 +60,12 @@ def paper_status():
         "equity_eur": ledger.get("equity_eur"),
         "positions": ledger.get("positions", []),
         "trade_count": ledger.get("trade_count", 0),
+        "recent_signals": ledger.get("recent_signals", []),
+        "recent_cycles": ledger.get("recent_cycles", []),
         "last_trade_at": ledger.get("last_trade_at"),
         "last_valuation": ledger.get("last_valuation"),
         "ineligibility_reasons": missing,
-        "data_notice": "MKD staged_unverified observations remain unverified and are never certified here.",
+        "data_notice": "staged_unverified — PAPER simulation only, not certified. Live execution is never authorized.",
     }
 
 

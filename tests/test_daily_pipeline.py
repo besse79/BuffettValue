@@ -144,7 +144,7 @@ class DailyPipelineTests(unittest.TestCase):
         self.assertFalse(result["paper"]["account_creation"])
         self.assertEqual(result["paper"]["status"], "BLOCKED")
         self.assertFalse(result["paper"]["live_execution_authorized"])
-        self.assertIn("DCF_ENTRY_SIGNAL_NOT_COMPUTED", result["paper"]["blockers"])
+        self.assertIn("PAPER_CYCLE_DISABLED_BY_DEFAULT", result["paper"]["blockers"])
         self.assertIn("BUFFETTVALUE_PAPER_DSN_NOT_CONFIGURED", result["paper"]["blockers"])
         self.assertIn("non certifiées", result["persistent_warning"])
         self.assertEqual(self.calls, [("sec", 1234567)])
@@ -164,6 +164,12 @@ class DailyPipelineTests(unittest.TestCase):
         row = result["ranking"][0]
         self.assertEqual(row["dcf"]["status"], "RESEARCH_GATES_PASSED")
         self.assertEqual(row["dcf"]["policy_id"], "test-explicit-v1")
+        self.assertEqual(row["candidate_signal"]["side"], "BUY")
+        self.assertTrue(row["candidate_signal"]["simulation_only"])
+        self.assertFalse(row["candidate_signal"]["paper_eligible"])
+        self.assertFalse(row["candidate_signal"]["live_execution_authorized"])
+        self.assertEqual(len(result["candidate_signals"]), 1)
+        self.assertIn("staged_unverified", row["candidate_signal"]["warning"])
         inputs = row["dcf"]["filed_inputs"]
         self.assertEqual(inputs["free_cash_flow"]["value"], 190)
         self.assertEqual(inputs["free_cash_flow"]["accession"], "0000001234-26-000006")
