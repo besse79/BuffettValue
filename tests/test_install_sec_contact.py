@@ -97,6 +97,12 @@ class InstallSecContactTests(unittest.TestCase):
         self.assertEqual(target.read_text(), "SEC_USER_AGENT=existing-value\n")
         self.assertFalse(self.log.exists())
 
+    def test_preview_deployment_wires_existing_sec_file_without_printing_it(self) -> None:
+        installer = (REPO / "scripts" / "install_preview.sh").read_text()
+        self.assertIn("BUFFETTVALUE_SEC_ENV_SOURCE", installer)
+        self.assertIn("$HOME/trading-factory-closure/paper-ledgers/config/buffettvalue-sec.env", installer)
+        self.assertIn('"$src/scripts/install_sec_contact.sh" "$sec_source"', installer)
+
 
 if __name__ == "__main__":
     unittest.main()
