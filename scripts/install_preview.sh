@@ -69,6 +69,10 @@ EOF
 systemctl --user daemon-reload
 systemctl --user enable buffettvalue-preview-api.service buffettvalue-preview-web.service
 systemctl --user restart buffettvalue-preview-api.service buffettvalue-preview-web.service
+sec_source="${BUFFETTVALUE_SEC_ENV_SOURCE:-$HOME/trading-factory-closure/paper-ledgers/config/buffettvalue-sec.env}"
+if [[ -f "$sec_source" ]]; then
+ "$src/scripts/install_sec_contact.sh" "$sec_source"
+fi
 curl --retry 15 --retry-connrefused --retry-delay 2 -fsS http://127.0.0.1:8013/health
 curl --retry 15 --retry-connrefused --retry-delay 2 -fsS http://127.0.0.1:3013/ > "$backup/web.html"
 grep -q BuffettValue "$backup/web.html"
