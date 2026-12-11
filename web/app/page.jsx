@@ -164,14 +164,21 @@ export default function Page(){
       </section>}
     </section>}
     <section aria-live="polite">
-      <h2>Portefeuille PAPER · recherche uniquement</h2>
+      <h2>Portefeuille PAPER · {paperStatus?.paper_enabled ? 'simulation autorisée' : paperStatus ? 'recherche uniquement' : 'vérification'}</h2>
       {!paperStatus?<p>Chargement du statut…</p>:<>
         <p>Mode : {paperStatus.mode} · capital initial : {paperStatus.initial_capital_eur} EUR</p>
         <p>Liquidités : {paperStatus.cash_eur==null?'non disponibles':paperStatus.cash_eur+' EUR'}
           · valeur : {paperStatus.equity_eur==null?'non disponible':paperStatus.equity_eur+' EUR'}
           · positions : {paperStatus.positions?.length??0}
         </p>
-        <p>Éligibilité PAPER : non · ordres réels : impossibles</p>
+        <p>Ordres réels désactivés · consultation en lecture seule</p>
+        <p>Transactions enregistrées · {paperStatus.trade_count ?? '—'}</p>
+        {(paperStatus.recent_cycles||[]).slice(0,5).map(c=><article key={c.cycle_date}>
+          <strong>{c.cycle_date} · {c.result?.status}</strong>
+          <p>{c.result?.candidate_count ?? '—'} candidats · {c.result?.fills?.length ?? '—'} exécutions · {c.result?.pending_count ?? '—'} en attente</p>
+          {c.result?.candidate_count===0 && <p>Aucun signal DCF qualifié.</p>}
+        </article>)}
+        {(paperStatus.positions||[]).map(p=><p key={p.instrument_id}>{p.instrument_id} · {p.quantity} titres · {p.entry_price} {p.currency}</p>)}
         <ul>{(paperStatus.ineligibility_reasons||[]).map((reason,index)=>
           <li key={index}>{reason}</li>)}</ul>
         <p>{paperStatus.data_notice||'Le moteur de simulation reste inactif.'}</p>

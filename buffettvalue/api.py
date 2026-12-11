@@ -54,9 +54,13 @@ def paper_status():
     missing = list(runner.get("blockers", []))
     if ledger.get("status") != "AVAILABLE":
         missing.append(ledger.get("reason", "BUFFETTVALUE_PAPER_LEDGER_UNAVAILABLE"))
+    enabled = (runner.get("status") == "READY" and not missing
+               and ledger.get("status") == "AVAILABLE"
+               and runner.get("live_execution_authorized") is False)
     return {
-        "mode": "RESEARCH_ONLY",
-        "paper_enabled": False,
+        "mode": "PAPER_SIMULATION_ONLY" if enabled else "RESEARCH_ONLY",
+        "paper_enabled": enabled,
+        "endpoint_read_only": True,
         "paper_eligible": False,
         "live_execution_authorized": False,
         "account_creation": False,
