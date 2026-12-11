@@ -16,6 +16,22 @@ MAX_DCF_FCF_AGE_DAYS = 550
 MAX_DCF_SHARES_AGE_DAYS = 550
 
 
+def _identity_bound_date(value):
+    """Normalize an MKD date or timezone-aware validity timestamp to its date."""
+    if not isinstance(value, str) or not value:
+        raise ValueError("identity validity bound is required")
+    try:
+        return date.fromisoformat(value)
+    except ValueError:
+        try:
+            instant = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        except ValueError as exc:
+            raise ValueError("invalid identity validity bound") from exc
+        if instant.tzinfo is None or instant.utcoffset() is None:
+            raise ValueError("identity validity timestamp must have a timezone")
+        return instant.date()
+
+
 def _daily_dcf_evaluation(document, *, quality, cutoff, signal_at, price_day,
                           price, currency, scenario_policy, market_evidence):
     """Evaluate research DCF only from same-cutoff, accession-bound SEC facts."""
@@ -218,8 +234,8 @@ def run_daily_scan(universe, *, as_of, sec_user_agent, cache_dir,
             instrument_id = str(UUID(instrument_id))
             if not isinstance(item.get("valid_from"), str) or not item["valid_from"]:
                 raise ValueError("MKD_IDENTITY_VALID_FROM_REQUIRED")
-            valid_from = date.fromisoformat(item["valid_from"])
-            valid_to = date.fromisoformat(item["valid_to"]) if item.get("valid_to") else None
+            valid_from = _identity_bound_date(item["valid_from"])
+            valid_to = _identity_bound_date(item["valid_to"]) if item.get("valid_to") else None
             if not isinstance(symbol, str) or not symbol.strip() or not isinstance(mic, str) or len(mic) != 4:
                 raise ValueError("MKD_SYMBOL_AND_MIC_REQUIRED")
             if valid_from > now.date() or (valid_to is not None and valid_to <= now.date()):
@@ -254,8 +270,9 @@ def run_daily_scan(universe, *, as_of, sec_user_agent, cache_dir,
                 raise ValueError("MKD_CURRENT_IDENTITY_MISMATCH")
             if not isinstance(identity.get("valid_from"), str) or not identity["valid_from"]:
                 raise ValueError("MKD_IDENTITY_VALID_FROM_REQUIRED")
-            identity_from = date.fromisoformat(identity.get("valid_from", ""))
-            identity_to = date.fromisoformat(identity["valid_to"]) if identity.get("valid_to") else None
+            identity_from = _identity_bound_date(identity.get("valid_from", ""))
+            identity_to = (_identity_bound_date(identity["valid_to"])
+                           if identity.get("valid_to") else None)
             if identity_from != valid_from or identity_to != valid_to:
                 raise ValueError("MKD_IDENTITY_VALIDITY_MISMATCH")
             if not identity_contains(now.date(), identity_from, identity_to):
@@ -444,7 +461,7 @@ def runtime_diagnostics(*, sec_user_agent, universe_path, report_dir, ledger):
                     raise ValueError("universe row is incomplete")
                 if not isinstance(item["valid_from"], str) or not item["valid_from"]:
                     raise ValueError("identity valid_from is required")
-                valid_from = date.fromisoformat(item["valid_from"])
+                valid_from = _identity_bound_date(item["valid_from"])
                 if type(item["cik"]) is not int or item["cik"] <= 0:
                     raise ValueError("positive CIK is required")
                 from uuid import UUID
@@ -452,7 +469,7 @@ def runtime_diagnostics(*, sec_user_agent, universe_path, report_dir, ledger):
                 if item["currency"] not in ("EUR", "USD") or item["identity_confirmed"] is not True:
                     raise ValueError("currency and confirmed identity are required")
                 if item.get("valid_to"):
-                    valid_to = date.fromisoformat(item["valid_to"])
+                    valid_to = _identity_bound_date(item["valid_to"])
                     if valid_to <= valid_from:
                         raise ValueError("identity interval must be non-empty")
                 dated_entries += 1

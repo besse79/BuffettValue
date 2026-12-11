@@ -6,7 +6,7 @@ import tempfile
 from contextlib import redirect_stdout
 from io import StringIO
 
-from buffettvalue.daily_pipeline import main, run_daily_scan
+from buffettvalue.daily_pipeline import main, run_daily_scan, _identity_bound_date
 from test_fundamentals import synthetic_companyfacts
 
 
@@ -123,6 +123,25 @@ class DailyPipelineTests(unittest.TestCase):
     def sec(self, cik, user_agent, cache_dir):
         self.calls.append(("sec", cik))
         return synthetic_companyfacts(), Path("/fixture/test-only.json")
+
+    def test_timezone_aware_mkd_identity_timestamps_keep_date_validity_gate(self):
+        timestamp = "2026-11-27T22:39:03.469167+01:00"
+        universe = [dict(self.universe[0], valid_from=timestamp)]
+        result = run_daily_scan(
+            universe, as_of=self.as_of, sec_user_agent="QA Research qa@example.com",
+            cache_dir="/tmp/unused", sec_fetcher=self.sec,
+            market_reader=lambda *a, **k: market_doc(
+                identity_valid_from=timestamp, first_day="2026-11-27"),
+        )
+        self.assertEqual(_identity_bound_date(timestamp).isoformat(), "2026-11-27")
+        self.assertEqual(result["instruments_analyzed"], 1)
+        self.assertEqual(result["ranked_count"], 1)
+        self.assertEqual(result["excluded_count"], 0)
+        self.assertFalse(result["ranking"][0]["paper_eligible"])
+
+    def test_identity_timestamp_requires_explicit_timezone(self):
+        with self.assertRaisesRegex(ValueError, "must have a timezone"):
+            _identity_bound_date("2026-11-27T22:39:03")
 
     def test_scans_and_ranks_provenanced_facts_but_cannot_enable_paper(self):
         result = run_daily_scan(
