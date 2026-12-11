@@ -111,7 +111,7 @@ def _quote_for_day(doc, *, signal, signal_market_date, instrument_id, symbol,
     observed = _instant(row["observed_at"])
     if (published > first_available or observed != first_available
             or first_available <= signal or first_available > as_of
-            or ingested > as_of or observed.date() < day):
+            or ingested < first_available or ingested > as_of or observed.date() < day):
         raise ValueError("MKD_BAR_TIME_INVALID_OR_NOT_POST_SIGNAL")
     return row
 
@@ -120,11 +120,17 @@ def _market_evidence(signal, row, *, execution_at, fx_reader,
                      signal_at=None, signal_market_date=None):
     market_day = date.fromisoformat(row["date"])
     execution_utc = execution_at.astimezone(timezone.utc)
+    decision = _instant(signal_at or signal["signal_at"])
+    if expected_sessions(signal["mic"].upper(), market_day, market_day, as_of=decision):
+        raise ValueError("PAPER_DECISION_AFTER_SESSION_CLOSE")
+    if not expected_sessions(signal["mic"].upper(), market_day, market_day,
+                             as_of=_instant(row["published_at"])):
+        raise ValueError("PAPER_PUBLICATION_BEFORE_SESSION_CLOSE")
     sessions = (expected_sessions(
         signal["mic"].upper(), market_day + timedelta(days=1), execution_utc.date(),
         as_of=execution_utc) if market_day < execution_utc.date() else [])
     fx = {"eur_per_unit": "1"} if signal["currency"] == "EUR" else fx_reader(
-        market_day, as_of=execution_at)
+        market_day, as_of=_instant(row["first_available_at"]))
     evidence = {
         "provider": row["provider"], "source": "MKD_OBSERVED",
         "instrument_id": signal["instrument_id"], "symbol": signal["symbol"],
@@ -326,7 +332,8 @@ def run_daily_paper_cycle(report, *, ledger: PostgresPaperLedger, cycle_at,
                   "rejected": [], "risk_policy": risk_evidence,
                   "persistent_warning": PAPER_WARNING}
 
-        position_blocked = _monitor_positions(
+        marks = []
+        position_blocked = _monitor_positions(marks,
             connection, ledger, account_id=account_id, cycle_at=cycle_at,
             market_reader=market_reader, fx_reader=fx_reader, result=result)
 
@@ -380,7 +387,14 @@ def run_daily_paper_cycle(report, *, ledger: PostgresPaperLedger, cycle_at,
                 result["pending"].append({"signal_key": signal_key,
                                           "reason": "NO_POST_SIGNAL_SESSION_AVAILABLE"})
                 continue
-            execution_at = _instant(quote["first_available_at"])
+            execution_at = cycle_at
+            quote_day = date.fromisoformat(quote["date"])
+            if quote_day < cycle_day and expected_sessions(
+                    candidate["mic"].upper(), quote_day + timedelta(days=1), cycle_day, as_of=cycle_at):
+                reason = "FIRST_POST_SIGNAL_SESSION_STALE_NO_BACKFILL"
+                _set_signal_status(connection, account_id, signal_key, "REJECTED", reason)
+                result["rejected"].append({"signal_key": signal_key, "reason": reason})
+                continue
             intrinsic = Decimal(str(candidate["dcf_intrinsic_value"]))
             price = Decimal(str(quote["close"]))
             margin = (intrinsic - price) / intrinsic if intrinsic > 0 else Decimal("-1")
@@ -436,11 +450,16 @@ def run_daily_paper_cycle(report, *, ledger: PostgresPaperLedger, cycle_at,
                 idempotency_key=f"{account_id}:BUY:{signal_key}",
                 signal_at=candidate["signal_at"], executed_at=execution_at.isoformat(),
                 stop_price=stop_price, evidence=evidence, strategy_evidence=strategy)
+            marks.append(dict(instrument_id=candidate["instrument_id"], currency=candidate["currency"],
+                              price=quote["close"], eur_per_unit=evidence["eur_per_unit"], evidence=evidence))
             _set_signal_status(connection, account_id, signal_key, "EXECUTED", None)
             result["fills"].append({"signal_key": signal_key, "side": "BUY",
                                    "quantity": quantity, "execution_date": quote["date"],
                                    "fill": fill, "warning": PAPER_WARNING})
 
+        if marks and not position_blocked:
+            ledger.mark_to_market(account_id=account_id, valuation_date=cycle_day.isoformat(),
+                                  valuation_at=cycle_at.astimezone(timezone.utc).isoformat(), marks=marks)
         result["candidate_count"] = len(candidates)
         result["pending_count"] = len(result["pending"])
         result["rejected_count"] = len(result["rejected"])
@@ -459,19 +478,19 @@ def _set_signal_status(connection, account_id, signal_key, status, reason):
             (status, reason, account_id, signal_key))
 
 
-def _monitor_positions(connection, ledger, *, account_id, cycle_at,
+def _monitor_positions(marks, connection, ledger, *, account_id, cycle_at,
                        market_reader, fx_reader, result):
     cycle_end = cycle_at.astimezone(timezone.utc).date() - timedelta(days=1)
     with connection.cursor() as cur:
-        cur.execute("SELECT max(valuation_date) FROM bv_paper_valuation WHERE account_id=%s",
-                    (account_id,))
-        last_valuation = cur.fetchone()[0]
+        cur.execute("""SELECT evidence FROM bv_paper_valuation WHERE account_id=%s
+                       ORDER BY valuation_date DESC LIMIT 1""", (account_id,))
+        previous = cur.fetchone()
+        last_marks = {m["instrument_id"]: m for m in (previous[0] if previous else [])}
         cur.execute("""SELECT instrument_id,currency,quantity,stop_price,opened_at,evidence
             FROM bv_paper_position WHERE account_id=%s ORDER BY instrument_id""", (account_id,))
         positions = cur.fetchall()
     if not positions:
         return False
-    marks = []
     blocked = False
     for instrument, currency, quantity, stop_price, opened_at, stored_evidence in positions:
         market_origin = stored_evidence.get("market", {})
@@ -498,13 +517,17 @@ def _monitor_positions(connection, ledger, *, account_id, cycle_at,
                 WHERE account_id=%s AND instrument_id=%s AND side='SELL' AND status='PENDING'
                 ORDER BY signal_at DESC LIMIT 1""", (account_id, instrument))
             pending_exit = cur.fetchone()
-        start = max(opened_at.date() + timedelta(days=1),
-                    last_valuation + timedelta(days=1) if last_valuation else
-                    opened_at.date() + timedelta(days=1))
-        if start > cycle_end:
-            continue
-        sessions = expected_sessions(signal["mic"].upper(), start, cycle_end, as_of=cycle_at)
+        # Publication and accounting dates may follow the actual MIC session.
+        last = last_marks.get(str(instrument))
+        entry_day = date.fromisoformat(market_origin["market_date"])
+        last_day = max(entry_day, date.fromisoformat(last["evidence"]["market_date"]) if last else entry_day)
+        start = last_day + timedelta(days=1)
+        sessions = (expected_sessions(signal["mic"].upper(), start, cycle_end, as_of=cycle_at)
+                    if start <= cycle_end else [])
         if not sessions:
+            if not last:
+                raise ValueError("open position without prior mark")
+            marks.append(last)
             continue
         try:
             doc = market_reader(signal["instrument_id"], currency=currency,
@@ -535,7 +558,7 @@ def _monitor_positions(connection, ledger, *, account_id, cycle_at,
                 fill_day = next_days[0]
                 fill_quote = day_rows[fill_day.isoformat()]
                 trigger_at = _instant(exit_signal["signal_at"])
-                execution_at = _instant(fill_quote["first_available_at"])
+                execution_at = cycle_at
                 try:
                     evidence = _market_evidence(
                         signal, fill_quote, execution_at=execution_at, fx_reader=fx_reader,
@@ -571,7 +594,7 @@ def _monitor_positions(connection, ledger, *, account_id, cycle_at,
         if trigger_index is not None and trigger_index + 1 >= len(sessions):
             trigger_day = sessions[trigger_index]
             trigger_quote = day_rows[trigger_day.isoformat()]
-            trigger_at = _instant(trigger_quote["first_available_at"])
+            trigger_at = cycle_at
             exit_payload = {"instrument_id": str(instrument), "side": "SELL",
                             "trigger_date": trigger_day.isoformat(),
                             "signal_at": trigger_at.isoformat(),
@@ -594,8 +617,8 @@ def _monitor_positions(connection, ledger, *, account_id, cycle_at,
             trigger_quote = day_rows[trigger_day.isoformat()]
             fill_day = sessions[trigger_index + 1]
             fill_quote = day_rows[fill_day.isoformat()]
-            trigger_at = _instant(trigger_quote["first_available_at"])
-            execution_at = _instant(fill_quote["first_available_at"])
+            trigger_at = _instant(trigger_quote["ingested_at"])
+            execution_at = cycle_at
             exit_signal = dict(signal, signal_market_date=trigger_day.isoformat(),
                                signal_at=trigger_at.isoformat())
             try:
@@ -625,7 +648,7 @@ def _monitor_positions(connection, ledger, *, account_id, cycle_at,
                                       "reason": "EXIT_SIGNAL_AWAITS_NEXT_SESSION"})
         latest_day = sessions[-1]
         latest_quote = day_rows[latest_day.isoformat()]
-        valuation_at = _instant(latest_quote["first_available_at"])
+        valuation_at = cycle_at
         try:
             evidence = _market_evidence(signal, latest_quote,
                                         execution_at=valuation_at, fx_reader=fx_reader)
@@ -637,19 +660,4 @@ def _monitor_positions(connection, ledger, *, account_id, cycle_at,
         marks.append({"instrument_id": str(instrument), "currency": currency,
                       "price": latest_quote["close"],
                       "eur_per_unit": evidence["eur_per_unit"], "evidence": evidence})
-    if blocked:
-        return True
-    with connection.cursor() as cur:
-        cur.execute("SELECT count(*) FROM bv_paper_position WHERE account_id=%s", (account_id,))
-        open_count = int(cur.fetchone()[0])
-    if open_count and len(marks) == open_count:
-        latest_valuation_date = max(
-            mark["evidence"]["market_date"] for mark in marks)
-        latest_valuation_at = max(
-            mark["evidence"]["first_available_at"] for mark in marks)
-        ledger.mark_to_market(
-            account_id=account_id, valuation_date=latest_valuation_date,
-            valuation_at=latest_valuation_at, marks=marks)
-    elif open_count:
-        result["pending"].append({"reason": "PAPER_MARK_NOT_AVAILABLE_FOR_EVERY_POSITION"})
-    return False
+    return blocked
