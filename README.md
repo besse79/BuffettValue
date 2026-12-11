@@ -70,9 +70,10 @@ calcule le score de qualité sur la même date de coupure.
 
 Le statut `RESEARCH_GATES_PASSED` signifie uniquement que le score est au moins
 4/6 et que la marge de sécurité atteint 25 % dans chaque scénario fourni. Ces
-seuils reprennent les contrôles du ledger. Le moteur ne choisit pas les scénarios,
-ne génère pas de signal d'achat et conserve `paper_eligible: false`. Le scanner
-ne calcule cette analyse que lorsqu'une politique explicite lui est transmise;
+seuils reprennent les contrôles du ledger. Le moteur ne choisit pas les scénarios;
+le scanner peut émettre un candidat d'achat déterministe, toujours marqué
+`paper_eligible: false` et sans autorisation réelle. Il ne calcule cette analyse
+que lorsqu'une politique explicite lui est transmise;
 sinon il marque le DCF exclu avec `DCF_SCENARIO_POLICY_NOT_CONFIGURED`.
 
 evaluate reste un calculateur interne utilisé par le chemin API SEC + MKD après validation
@@ -772,3 +773,33 @@ Son dépassement fournit le motif `FCF_DECLINE_STREAK_ABOVE_THRESHOLD` et rejett
 également les scénarios DCF. Sans historique suffisant, la décision reste
 indéterminée. Cette mesure descriptive ne modifie pas le score et reste réservée
 à la recherche.
+
+
+## Runner quotidien PAPER isolé
+
+`python -m buffettvalue.paper_daily_runner` enchaîne le scan SEC/MKD, les candidats
+DCF issus de faits déposés et le ledger PostgreSQL BuffettValue isolé. Le runner
+reste en recherche seule par défaut; l'activation exige exactement
+`PAPER_SIMULATION_ONLY=true`, `BUFFETTVALUE_PAPER_LEDGER_DSN` distinct des DSN
+partagés, une politique DCF explicite (`BUFFETTVALUE_DCF_SCENARIO_POLICY`) et une
+politique de risque explicite (`BUFFETTVALUE_PAPER_RISK_POLICY`). Le risque ne
+peut dépasser les limites existantes du ledger; les paramètres manquants ou
+invalides bloquent la création du compte et du cycle. `--status` et
+`GET /v1/paper/status` exposent les blockers sans lancer un scan ni écrire dans
+le ledger.
+
+La politique DCF doit contenir `policy_id`, `max_net_debt_age_days`, `scenarios`
+et `stop_loss_fraction`. Chaque scénario fournit `name`, `growth`, `discount`,
+`terminal_growth` et `years`. La politique de risque fournit `policy_id`, le même
+`stop_loss_fraction`, `max_positions`, `max_trade_risk_fraction` et
+`max_position_equity_fraction`. Aucun de ces inputs n'a de valeur par défaut.
+
+Un candidat dont la première séance post-signal n'a pas encore été publiée reste
+`PENDING` avec `FIRST_POST_SIGNAL_SESSION_NOT_YET_PUBLISHED`; le prochain cycle
+reessaie cette séance et n'invente aucun cours. L'avertissement
+`staged_unverified — simulation PAPER uniquement, non certifiée` accompagne le
+rapport, les signaux, les positions et l'historique. Il n'existe aucun chemin
+courtier ni ordre réel.
+
+`deploy/systemd/buffettvalue-paper-daily@.*` contient des modèles de service et
+de timer uniquement; ils ne sont ni installés ni activés par le dépôt.

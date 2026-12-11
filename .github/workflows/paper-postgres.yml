@@ -4,14 +4,34 @@ on:
     branches: [main]
     paths:
       - 'buffettvalue/paper_portfolio.py'
+      - 'buffettvalue/paper_cycle.py'
+      - 'buffettvalue/paper_daily_runner.py'
+      - 'buffettvalue/api.py'
+      - 'deploy/systemd/buffettvalue-paper-daily@.service'
+      - 'deploy/systemd/buffettvalue-paper-daily@.timer'
+      - 'README.md'
+      - 'tests/test_paper_daily_runner.py'
+      - 'buffettvalue/daily_pipeline.py'
       - 'tests/test_paper_portfolio.py'
+      - 'tests/test_paper_cycle.py'
+      - 'tests/test_daily_pipeline.py'
       - 'requirements-api.txt'
       - '.github/workflows/paper-postgres.yml'
   push:
     branches: [feature/paper-portfolio-engine]
     paths:
       - 'buffettvalue/paper_portfolio.py'
+      - 'buffettvalue/paper_cycle.py'
+      - 'buffettvalue/paper_daily_runner.py'
+      - 'buffettvalue/api.py'
+      - 'deploy/systemd/buffettvalue-paper-daily@.service'
+      - 'deploy/systemd/buffettvalue-paper-daily@.timer'
+      - 'README.md'
+      - 'tests/test_paper_daily_runner.py'
+      - 'buffettvalue/daily_pipeline.py'
       - 'tests/test_paper_portfolio.py'
+      - 'tests/test_paper_cycle.py'
+      - 'tests/test_daily_pipeline.py'
       - 'requirements-api.txt'
       - '.github/workflows/paper-postgres.yml'
 permissions:
@@ -44,4 +64,5 @@ jobs:
           python-version: '3.12'
       - run: python -m pip install -r requirements-api.txt
       - run: python -c 'import psycopg; assert psycopg.__version__.split(".")[0] == "3"'
-      - run: python -m unittest discover -s tests -p test_paper_portfolio.py -v
+      - run: python -m unittest discover -s tests -p 'test_paper_*.py' -v
+      - run: python -m unittest discover -s tests -p test_daily_pipeline.py -v

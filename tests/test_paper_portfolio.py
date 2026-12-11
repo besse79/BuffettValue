@@ -12,41 +12,48 @@ from buffettvalue.valuation import dcf
 from test_fundamentals import synthetic_companyfacts
 
 
-def evidence(day="2026-12-01", currency="EUR", market_price=10):
+def evidence(day="2026-12-02", currency="EUR", market_price=10, instrument_id=None):
+    instrument_id = str(instrument_id or uuid4())
     result = {
-        "provider": "Yahoo Finance",
-        "source": "MKD_OBSERVED",
-        "market_price": market_price,
-        "expected_sessions_after_market": [],
-        "quality_status": "staged_unverified",
-        "market_date": day,
-        "published_at": f"{day}T21:00:00Z",
-        "observed_at": f"{day}T21:01:00Z",
-        "fundamentals_filed_at": "2026-11-30",
-        "currency": currency,
+        "provider": "yahoo", "source": "MKD_OBSERVED",
+        "instrument_id": instrument_id, "symbol": "TEST", "mic": "XNAS",
+        "revision": 1, "market_price": market_price,
+        "expected_sessions_after_market": [], "quality_status": "staged_unverified",
+        "market_date": day, "signal_market_date": "2026-12-01",
+        "signal_at": "2026-12-01T15:00:00Z",
+        "published_at": f"{day}T16:00:00Z",
+        "first_available_at": f"{day}T16:01:00Z",
+        "ingested_at": f"{day}T16:02:00Z",
+        "observed_at": f"{day}T16:01:00Z",
+        "fundamentals_filed_at": "2026-11-30", "currency": currency,
         "eur_per_unit": 1 if currency == "EUR" else "0.92",
-        "warning": "Unverified observation; research simulation only.",
+        "open": market_price, "high": market_price, "low": market_price,
+        "close": market_price, "volume": 100,
+        "identity_valid_from": "2020-01-01", "identity_valid_to": None,
+        "warning": "staged_unverified — simulation PAPER uniquement, non certifiée.",
     }
     if currency == "USD":
-        result.update({"fx_source": "ECB", "fx_date": day,
-                       "fx_observed_at": f"{day}T21:02:00Z"})
+        result.update({"fx_source": "ECB", "fx_base": "EUR", "fx_quote": "USD",
+                       "fx_date": day, "fx_rate": str(1 / 0.92),
+                       "fx_published_at": f"{day}T15:00:00Z",
+                       "fx_observed_at": f"{day}T15:01:00Z"})
     return result
 
 
 class PaperPortfolioUnitTests(unittest.TestCase):
     def test_only_staged_fresh_and_published_evidence_is_eligible_for_simulation(self):
         qualify_evidence(evidence(), signal_at="2026-12-01T20:00:00Z",
-                         execution_at="2026-12-01T21:05:00Z")
+                         execution_at="2026-12-02T16:05:00Z")
         bad = evidence()
         bad["quality_status"] = "legacy_unverified"
         with self.assertRaisesRegex(ValueError, "staged_unverified"):
             qualify_evidence(bad, signal_at="2026-12-01T20:00:00Z",
-                             execution_at="2026-12-02T09:00:00Z")
+                             execution_at="2026-12-02T16:05:00Z")
         bad = evidence()
         bad["fundamentals_filed_at"] = "2026-12-01"
         with self.assertRaisesRegex(ValueError, "before the signal date"):
             qualify_evidence(bad, signal_at="2026-12-01T20:00:00Z",
-                             execution_at="2026-12-01T21:05:00Z")
+                             execution_at="2026-12-02T16:05:00Z")
 
     def test_execution_must_be_after_signal_and_market_not_future_or_stale(self):
         with self.assertRaisesRegex(ValueError, "after the signal"):
@@ -57,9 +64,11 @@ class PaperPortfolioUnitTests(unittest.TestCase):
             qualify_evidence(future, signal_at="2026-12-02T10:00:00Z",
                              execution_at="2026-12-02T11:00:00Z")
         stale = evidence("2026-12-01")
+        stale["signal_market_date"] = "2026-11-30"
+        stale["fundamentals_filed_at"] = "2026-11-29"
         stale["expected_sessions_after_market"] = ["2026-12-02"]
         with self.assertRaisesRegex(ValueError, "stale by the instrument calendar"):
-            qualify_evidence(stale, signal_at="2026-12-01T20:00:00Z",
+            qualify_evidence(stale, signal_at="2026-11-30T20:00:00Z",
                              execution_at="2026-12-02T21:05:00Z")
 
     def test_long_size_is_integer_and_capped_by_cash_exposure_and_risk(self):
@@ -151,6 +160,8 @@ class PostgresPaperPortfolioTests(unittest.TestCase):
             "dcf_intrinsic_value": model["intrinsic_per_share"],
             "margin_of_safety": str(model["margin_of_safety"]),
             "fundamentals_filed_at": fundamentals["latest"]["filed"],
+            "simulation_only": True, "live_execution_authorized": False,
+            "warning": "staged_unverified — simulation PAPER uniquement, non certifiée.",
         }
         signal_at = "2026-12-01T20:00:00Z"
         cycle = simulate_long_cycle(
@@ -164,32 +175,34 @@ class PostgresPaperPortfolioTests(unittest.TestCase):
         self.assertEqual((cycle["status"], cycle["entry_date"], cycle["exit_date"]),
                          ("CLOSED", "2026-12-02", "2026-12-04"))
         self.assertEqual(cycle["exit_reason"], "STOP")
-        buy_evidence = evidence("2026-12-02", currency="USD", market_price=10)
+        buy_evidence = evidence("2026-12-02", currency="USD", market_price=10, instrument_id=instrument)
         buy_evidence["fundamentals_filed_at"] = strategy["fundamentals_filed_at"]
         with self.assertRaisesRegex(ValueError, "quality-and-DCF"):
             ledger.apply_fill(
                 account_id=account, instrument_id=instrument, side="BUY", quantity=5,
                 price="10", currency="USD", idempotency_key=account + ":NO-SIGNAL",
-                signal_at=signal_at, executed_at="2026-12-02T21:05:00Z",
+                signal_at=signal_at, executed_at="2026-12-02T16:05:00Z",
                 stop_price="9", evidence=buy_evidence,
             )
         buy = ledger.apply_fill(
             account_id=account, instrument_id=instrument, side="BUY", quantity=5,
             price="10", currency="USD", idempotency_key=account + ":BUY",
-            signal_at=signal_at, executed_at="2026-12-02T21:05:00Z",
+            signal_at=signal_at, executed_at="2026-12-02T16:05:00Z",
             stop_price="9", evidence=buy_evidence, strategy_evidence=strategy,
         )
         self.assertEqual(buy["status"], "RECORDED")
         duplicate = ledger.apply_fill(
             account_id=account, instrument_id=instrument, side="BUY", quantity=5,
             price="10", currency="USD", idempotency_key=account + ":BUY",
-            signal_at=signal_at, executed_at="2026-12-02T21:05:00Z",
+            signal_at=signal_at, executed_at="2026-12-02T16:05:00Z",
             stop_price="9", evidence=buy_evidence, strategy_evidence=strategy,
         )
         self.assertEqual(duplicate["status"], "DUPLICATE")
         mark = {
             "instrument_id": str(instrument), "currency": "USD", "price": "8.5",
-            "evidence": evidence("2026-12-03", currency="USD", market_price=8.5),
+            "eur_per_unit": "0.92",
+            "evidence": evidence("2026-12-03", currency="USD", market_price=8.5,
+                                 instrument_id=instrument),
         }
         first_mark = ledger.mark_to_market(
             account_id=account, valuation_date="2026-12-03",
@@ -204,7 +217,7 @@ class PostgresPaperPortfolioTests(unittest.TestCase):
             account_id=account, instrument_id=instrument, side="SELL", quantity=5,
             price="8", currency="USD", idempotency_key=account + ":SELL",
             signal_at="2026-12-03T20:00:00Z", executed_at="2026-12-04T21:05:00Z",
-            stop_price=None, evidence=evidence("2026-12-04", currency="USD", market_price=8),
+            stop_price=None, evidence=evidence("2026-12-04", currency="USD", market_price=8, instrument_id=instrument),
             exit_reason="STOP",
         )
         self.assertEqual(ledger.apply_fill(**sell_args)["status"], "RECORDED")
@@ -235,11 +248,13 @@ class PostgresPaperPortfolioTests(unittest.TestCase):
                 return PostgresPaperLedger(conn).apply_fill(
                     account_id=account, instrument_id=instrument, side="BUY", quantity=5,
                     price="10", currency="EUR", idempotency_key=account + ":BUY",
-                    signal_at="2026-12-01T20:00:00Z", executed_at="2026-12-01T21:05:00Z",
-                    stop_price="9", evidence=evidence(), strategy_evidence={
+                    signal_at="2026-12-01T20:00:00Z", executed_at="2026-12-02T16:05:00Z",
+                    stop_price="9", evidence=evidence(instrument_id=instrument), strategy_evidence={
                         "quality_score": 5, "quality_max_score": 6,
                         "dcf_intrinsic_value": 20, "margin_of_safety": "0.5",
                         "fundamentals_filed_at": "2026-11-30",
+                        "simulation_only": True, "live_execution_authorized": False,
+                        "warning": "staged_unverified — simulation PAPER uniquement, non certifiée.",
                     },
                 )["status"]
 

@@ -4,7 +4,7 @@ This module never connects to a broker. Callers must provide source evidence for
 fill. staged_unverified is allowed only for explicitly labeled PAPER simulation;
 legacy or missing provenance is rejected.
 """
-from datetime import date, datetime
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, ROUND_FLOOR
 import json
 
@@ -41,6 +41,9 @@ def _instant(value, name):
 
 def qualify_evidence(evidence, *, signal_at, execution_at):
     """Fail closed on stale, future, unpublished, or unproven market/fundamental rows."""
+    from uuid import UUID
+    from .market_calendar import expected_sessions, identity_contains
+
     if not isinstance(evidence, dict):
         raise ValueError("provenance evidence is required")
     signal = _instant(signal_at, "signal_at")
@@ -52,43 +55,87 @@ def qualify_evidence(evidence, *, signal_at, execution_at):
         raise ValueError("only explicitly staged_unverified observations may enter PAPER")
     if evidence.get("source") != "MKD_OBSERVED":
         raise ValueError("market prices must come from the read-only MKD observation API")
-    for key in ("provider", "source", "market_date", "published_at",
-                "observed_at", "fundamentals_filed_at", "market_price",
-                "expected_sessions_after_market"):
+    for key in ("provider", "source", "instrument_id", "symbol", "mic", "revision",
+                "market_date", "signal_market_date", "published_at", "first_available_at",
+                "ingested_at", "observed_at", "fundamentals_filed_at", "market_price",
+                "expected_sessions_after_market", "open", "high", "low", "close", "volume",
+                "identity_valid_from", "warning"):
         if key not in evidence or (key != "expected_sessions_after_market" and not evidence.get(key)):
             raise ValueError(f"missing provenance field: {key}")
-    market_day = date.fromisoformat(evidence["market_date"])
+    try:
+        UUID(str(evidence["instrument_id"]))
+        market_day = date.fromisoformat(evidence["market_date"])
+        signal_market_day = date.fromisoformat(evidence["signal_market_date"])
+        identity_from = date.fromisoformat(evidence["identity_valid_from"])
+        identity_to = (date.fromisoformat(evidence["identity_valid_to"])
+                       if evidence.get("identity_valid_to") else None)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("invalid MKD identity or market date provenance") from exc
+    if str(evidence["instrument_id"]) == "" or not isinstance(evidence["symbol"], str) or not evidence["symbol"].strip():
+        raise ValueError("MKD instrument identity provenance is incomplete")
+    if not isinstance(evidence["mic"], str) or len(evidence["mic"]) != 4:
+        raise ValueError("MKD MIC provenance is incomplete")
+    if type(evidence["revision"]) is not int or evidence["revision"] < 1:
+        raise ValueError("MKD revision provenance is invalid")
+    if signal_market_day >= market_day:
+        raise ValueError("fill must use a market session after the signal session")
     published = _instant(evidence["published_at"], "published_at")
+    first_available = _instant(evidence["first_available_at"], "first_available_at")
+    ingested = _instant(evidence["ingested_at"], "ingested_at")
     observed = _instant(evidence["observed_at"], "observed_at")
     filed = date.fromisoformat(evidence["fundamentals_filed_at"])
-    if published > observed or observed <= signal or observed > execution or observed.date() < market_day:
+    if (published > first_available or observed != first_available or first_available <= signal
+            or first_available > execution or ingested > execution or observed.date() < market_day):
         raise ValueError("market publication/observation is future or inconsistent")
+    execution_utc = execution.astimezone(timezone.utc)
+    if filed >= signal.astimezone(timezone.utc).date():
+        raise ValueError("fundamentals must be published before the signal date")
+    if (not identity_contains(market_day, identity_from, identity_to)
+            or not identity_contains(execution_utc.date(), identity_from, identity_to)):
+        raise ValueError("market identity is not current at signal or execution")
     sessions = evidence["expected_sessions_after_market"]
     if not isinstance(sessions, list):
         raise ValueError("expected exchange sessions must be a list")
     scheduled = [date.fromisoformat(item) for item in sessions]
-    if any(day <= market_day or day > execution.date() for day in scheduled):
+    calendar_sessions = (expected_sessions(
+        evidence["mic"].upper(), market_day + timedelta(days=1), execution_utc.date(),
+        as_of=execution_utc) if market_day < execution_utc.date() else [])
+    if scheduled != calendar_sessions:
+        raise ValueError("expected exchange-session provenance does not match trusted calendar")
+    if any(day <= market_day or day > execution_utc.date() for day in scheduled):
         raise ValueError("invalid expected-session provenance")
-    if any(market_day < day <= execution.date() for day in scheduled):
+    if any(market_day < day <= execution_utc.date() for day in scheduled):
         raise ValueError("market observation is stale by the instrument calendar")
-    if filed >= signal.date():
-        raise ValueError("fundamentals must be published before the signal date")
     if evidence.get("legacy_unverified"):
         raise ValueError("legacy unverified data are not PAPER-eligible")
+    warning = evidence.get("warning", "")
+    if "staged_unverified" not in warning or "PAPER" not in warning:
+        raise ValueError("persistent staged_unverified PAPER warning is required")
     currency = evidence.get("currency")
     if currency not in ("EUR", "USD"):
         raise ValueError("unsupported currency")
     fx_rate = _decimal(evidence.get("eur_per_unit", 1), "eur_per_unit")
     if fx_rate <= 0 or (currency == "EUR" and fx_rate != 1):
         raise ValueError("invalid or inconsistent EUR FX rate")
-    if _decimal(evidence["market_price"], "market_price") <= 0:
-        raise ValueError("market price must be positive")
+    prices = [_decimal(evidence[key], key) for key in ("open", "high", "low", "close")]
+    if (any(price <= 0 for price in prices) or prices[1] < max(prices)
+            or prices[2] > min(prices) or type(evidence["volume"]) is not int
+            or evidence["volume"] < 0 or _decimal(evidence["market_price"], "market_price") != prices[3]):
+        raise ValueError("invalid or mismatched MKD OHLCV evidence")
     if currency == "USD":
-        if evidence.get("fx_source") != "ECB" or not evidence.get("fx_date") or not evidence.get("fx_observed_at"):
+        if (evidence.get("fx_source") != "ECB" or evidence.get("fx_base") != "EUR"
+                or evidence.get("fx_quote") != "USD" or not evidence.get("fx_date")
+                or not evidence.get("fx_published_at") or not evidence.get("fx_observed_at")
+                or not evidence.get("fx_rate")):
             raise ValueError("USD PAPER requires a dated ECB FX observation")
         fx_day = date.fromisoformat(evidence["fx_date"])
+        fx_published = _instant(evidence["fx_published_at"], "fx_published_at")
         fx_observed = _instant(evidence["fx_observed_at"], "fx_observed_at")
-        if fx_day > execution.date() or fx_observed > execution:
+        raw_fx_rate = _decimal(evidence["fx_rate"], "fx_rate")
+        eur_per_unit = _decimal(evidence["eur_per_unit"], "eur_per_unit")
+        if (raw_fx_rate <= 0 or fx_day > market_day or (market_day - fx_day).days > 4
+                or fx_published > fx_observed or fx_observed > first_available
+                or abs(raw_fx_rate * eur_per_unit - 1) > Decimal("0.00000001")):
             raise ValueError("FX observation is future")
     return currency, fx_rate
 
@@ -183,7 +230,13 @@ class PostgresPaperLedger:
           instrument_id UUID NOT NULL, currency TEXT NOT NULL CHECK(currency IN ('EUR','USD')),
           quantity BIGINT NOT NULL CHECK(quantity>0), entry_price NUMERIC(24,8) NOT NULL,
           stop_price NUMERIC(24,8) NOT NULL, eur_per_unit NUMERIC(24,12) NOT NULL,
-          opened_at TIMESTAMPTZ NOT NULL, PRIMARY KEY(account_id,instrument_id))""",
+          opened_at TIMESTAMPTZ NOT NULL, evidence JSONB NOT NULL DEFAULT '{}'::jsonb,
+          warning TEXT NOT NULL DEFAULT 'staged_unverified — simulation PAPER uniquement, non certifiée.',
+          PRIMARY KEY(account_id,instrument_id))""",
+        """ALTER TABLE bv_paper_position ADD COLUMN IF NOT EXISTS evidence JSONB
+          NOT NULL DEFAULT '{}'::jsonb""",
+        """ALTER TABLE bv_paper_position ADD COLUMN IF NOT EXISTS warning TEXT
+          NOT NULL DEFAULT 'staged_unverified — simulation PAPER uniquement, non certifiée.'""",
         """CREATE TABLE IF NOT EXISTS bv_paper_trade (
           id BIGSERIAL PRIMARY KEY, account_id TEXT NOT NULL REFERENCES bv_paper_account(account_id),
           instrument_id UUID NOT NULL, side TEXT NOT NULL CHECK(side IN ('BUY','SELL')),
@@ -196,6 +249,19 @@ class PostgresPaperLedger:
           valuation_date DATE NOT NULL, cash_eur NUMERIC(18,2) NOT NULL,
           equity_eur NUMERIC(18,2) NOT NULL, evidence JSONB NOT NULL,
           PRIMARY KEY(account_id,valuation_date))""",
+        """CREATE TABLE IF NOT EXISTS bv_paper_signal (
+          account_id TEXT NOT NULL REFERENCES bv_paper_account(account_id),
+          signal_key TEXT NOT NULL, instrument_id UUID NOT NULL,
+          side TEXT NOT NULL CHECK(side IN ('BUY','SELL')),
+          signal_at TIMESTAMPTZ NOT NULL, status TEXT NOT NULL
+            CHECK(status IN ('PENDING','EXECUTED','REJECTED')),
+          reason TEXT, payload JSONB NOT NULL, updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+          PRIMARY KEY(account_id,signal_key))""",
+        """CREATE TABLE IF NOT EXISTS bv_paper_cycle (
+          account_id TEXT NOT NULL REFERENCES bv_paper_account(account_id),
+          cycle_date DATE NOT NULL, input_hash TEXT NOT NULL,
+          result JSONB NOT NULL, completed_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+          PRIMARY KEY(account_id,cycle_date))""",
     )
 
     def __init__(self, connection):
@@ -222,12 +288,16 @@ class PostgresPaperLedger:
     def apply_fill(self, *, account_id, instrument_id, side, quantity, price, currency,
                    idempotency_key, signal_at, executed_at, stop_price, evidence,
                    strategy_evidence=None, exit_reason=None):
+        from uuid import UUID
+
         if side not in ("BUY", "SELL") or type(quantity) is not int or quantity <= 0:
             raise ValueError("only positive integer long-only fills are supported")
         px = _decimal(price, "price")
         if px <= 0 or not idempotency_key:
             raise ValueError("price and idempotency key required")
         unit, fx = qualify_evidence(evidence, signal_at=signal_at, execution_at=executed_at)
+        if str(UUID(str(instrument_id))) != evidence.get("instrument_id"):
+            raise ValueError("fill instrument does not match MKD evidence")
         if currency != unit:
             raise ValueError("fill and evidence currency mismatch")
         if px != _decimal(evidence["market_price"], "market_price"):
@@ -237,6 +307,10 @@ class PostgresPaperLedger:
                 raise ValueError("BUY requires a stop below its reference price")
             if not isinstance(strategy_evidence, dict):
                 raise ValueError("BUY requires a quality-and-DCF strategy signal")
+            if (strategy_evidence.get("simulation_only") is not True
+                    or strategy_evidence.get("live_execution_authorized") is not False
+                    or "staged_unverified" not in strategy_evidence.get("warning", "")):
+                raise ValueError("BUY requires explicit staged_unverified PAPER-only strategy evidence")
             quality = strategy_evidence.get("quality_score")
             quality_max = strategy_evidence.get("quality_max_score")
             intrinsic = _decimal(strategy_evidence.get("dcf_intrinsic_value"), "dcf_intrinsic_value")
@@ -286,9 +360,13 @@ class PostgresPaperLedger:
                         raise ValueError("position exceeds the 20% exposure limit")
                     new_cash = cash - notional_eur - fee_eur
                     cur.execute("""INSERT INTO bv_paper_position
-                        (account_id,instrument_id,currency,quantity,entry_price,stop_price,eur_per_unit,opened_at)
-                        VALUES (%s,%s,%s,%s,%s,%s,%s,%s)""",
-                        (account_id,instrument_id,currency,quantity,fill_price,stop_price,fx,executed_at))
+                        (account_id,instrument_id,currency,quantity,entry_price,stop_price,eur_per_unit,
+                         opened_at,evidence,warning)
+                        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s::jsonb,%s)""",
+                        (account_id,instrument_id,currency,quantity,fill_price,stop_price,fx,executed_at,
+                         json.dumps({"market": evidence, "strategy": strategy_evidence,
+                                     "warning": evidence.get("warning")}, allow_nan=False),
+                         evidence.get("warning", "staged_unverified — simulation PAPER uniquement, non certifiée.")))
                 else:
                     if not position or int(position[0]) != quantity:
                         raise ValueError("SELL must close the entire existing long position")
@@ -337,8 +415,15 @@ class PostgresPaperLedger:
                     if mark.get("currency") != currency:
                         raise ValueError("mark currency does not match open position")
                     evidence = mark.get("evidence")
-                    if not isinstance(evidence, dict) or evidence.get("source") != "MKD_OBSERVED" or evidence.get("quality_status") != "staged_unverified":
+                    if not isinstance(evidence, dict):
                         raise ValueError("mark requires staged MKD provenance")
+                    if evidence.get("instrument_id") != instrument:
+                        raise ValueError("mark instrument does not match MKD evidence")
+                    qualified_currency, qualified_fx = qualify_evidence(
+                        evidence, signal_at=evidence.get("signal_at"),
+                        execution_at=valuation_at)
+                    if qualified_currency != currency:
+                        raise ValueError("mark currency does not match MKD evidence")
                     for key in ("provider","market_date","published_at","observed_at",
                                 "expected_sessions_after_market"):
                         if key not in evidence or (key != "expected_sessions_after_market" and not evidence.get(key)):
@@ -360,8 +445,8 @@ class PostgresPaperLedger:
                     if price <= 0 or evidence.get("market_price") is None or price != _decimal(evidence["market_price"], "evidence market price"):
                         raise ValueError("mark price does not match MKD evidence")
                     fx = _decimal(mark.get("eur_per_unit",1),"eur_per_unit")
-                    if fx <= 0 or (currency == "EUR" and fx != 1):
-                        raise ValueError("invalid mark FX")
+                    if fx <= 0 or fx != qualified_fx:
+                        raise ValueError("invalid or mismatched mark FX")
                     if currency == "USD":
                         if evidence.get("fx_source") != "ECB" or not evidence.get("fx_date") or not evidence.get("fx_observed_at"):
                             raise ValueError("USD mark requires dated ECB FX provenance")
@@ -404,11 +489,12 @@ class PostgresPaperLedger:
                             "positions": [], "trade_count": 0, "last_trade_at": None,
                             "cash_eur": None, "equity_eur": None, "last_valuation": None,
                             "paper_enabled": False, "paper_eligible": False}
-                cur.execute("""SELECT instrument_id,currency,quantity,entry_price,stop_price,opened_at
+                cur.execute("""SELECT instrument_id,currency,quantity,entry_price,stop_price,opened_at,evidence,warning
                     FROM bv_paper_position WHERE account_id=%s ORDER BY instrument_id""", (account_id,))
                 positions = [{"instrument_id": str(row[0]), "currency": row[1],
                               "quantity": int(row[2]), "entry_price": str(row[3]),
-                              "stop_price": str(row[4]), "opened_at": row[5].isoformat()}
+                              "stop_price": str(row[4]), "opened_at": row[5].isoformat(),
+                              "evidence": row[6], "warning": row[7]}
                              for row in cur.fetchall()]
                 cur.execute("""SELECT valuation_date,cash_eur,equity_eur
                     FROM bv_paper_valuation WHERE account_id=%s
@@ -417,6 +503,16 @@ class PostgresPaperLedger:
                 cur.execute("""SELECT count(*),max(executed_at) FROM bv_paper_trade
                     WHERE account_id=%s""", (account_id,))
                 trade_count, last_trade_at = cur.fetchone()
+                cur.execute("""SELECT signal_key,side,status,reason,payload,updated_at
+                    FROM bv_paper_signal WHERE account_id=%s
+                    ORDER BY updated_at DESC LIMIT 20""", (account_id,))
+                recent_signals = [{"signal_key": row[0], "side": row[1], "status": row[2],
+                                   "reason": row[3], "payload": row[4],
+                                   "updated_at": row[5].isoformat()} for row in cur.fetchall()]
+                cur.execute("""SELECT cycle_date,result,completed_at FROM bv_paper_cycle
+                    WHERE account_id=%s ORDER BY cycle_date DESC LIMIT 20""", (account_id,))
+                recent_cycles = [{"cycle_date": row[0].isoformat(), "result": row[1],
+                                  "completed_at": row[2].isoformat()} for row in cur.fetchall()]
                 return {
                     "status": "AVAILABLE", "account_id": account_id,
                     "currency": account[0], "initial_cash_eur": str(account[1]),
@@ -425,6 +521,8 @@ class PostgresPaperLedger:
                                         "cash_eur": str(valuation[1]),
                                         "equity_eur": str(valuation[2])} if valuation else None),
                     "positions": positions, "trade_count": int(trade_count),
+                    "recent_signals": recent_signals, "recent_cycles": recent_cycles,
+                    "persistent_warning": "staged_unverified — simulation PAPER uniquement, non certifiée.",
                     "last_trade_at": last_trade_at.isoformat() if last_trade_at else None,
                     "created_at": account[3].isoformat(),
                     "paper_enabled": False, "paper_eligible": False,
@@ -436,7 +534,7 @@ def read_status_from_dsn(dsn, account_id="buffettvalue-paper-500-eur"):
     if not isinstance(dsn, str) or not dsn.strip():
         return {"status": "UNCONFIGURED", "paper_enabled": False,
                 "paper_eligible": False, "positions": [], "trade_count": 0,
-                "reason": "BUFFETT_PAPER_DSN is not configured"}
+                "reason": "BUFFETTVALUE_PAPER_LEDGER_DSN is not configured"}
     try:
         import psycopg
     except ImportError:

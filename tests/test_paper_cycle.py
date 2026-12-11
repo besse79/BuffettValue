@@ -1,0 +1,162 @@
+import os
+import unittest
+from datetime import datetime, timedelta
+from uuid import uuid4
+
+from buffettvalue.paper_cycle import PAPER_WARNING, run_daily_paper_cycle
+from buffettvalue.paper_daily_runner import run_daily_paper_pipeline
+
+RISK_POLICY = {"policy_id": "test-risk-v1", "stop_loss_fraction": 0.1,
+               "max_positions": 5, "max_trade_risk_fraction": 0.02,
+               "max_position_equity_fraction": 0.20}
+UNIVERSE = [{"ticker": "TEST", "cik": 1,
+             "instrument_id": "00000000-0000-0000-0000-000000000001",
+             "currency": "USD", "symbol": "TEST", "mic": "XNAS",
+             "valid_from": "2020-01-01", "identity_confirmed": True}]
+
+
+class DisabledPaperCycleTests(unittest.TestCase):
+    def test_disabled_cycle_is_read_only_without_connecting_or_initializing(self):
+        class Ledger:
+            def __getattr__(self, name):
+                raise AssertionError(f"disabled cycle accessed ledger.{name}")
+
+        result = run_daily_paper_cycle({}, ledger=Ledger(),
+                                      cycle_at=datetime.fromisoformat("2026-12-03T23:00:00+00:00"),
+                                      market_reader=None, fx_reader=None)
+        self.assertEqual(result["status"], "DISABLED")
+        self.assertFalse(result["paper_enabled"])
+        self.assertFalse(result["paper_eligible"])
+        self.assertFalse(result["live_execution_authorized"])
+        self.assertIn("staged_unverified", result["persistent_warning"])
+
+
+@unittest.skipUnless(os.getenv("BUFFETT_PAPER_TEST_DSN"), "isolated PostgreSQL DSN not configured")
+class PostgresPaperCycleTests(unittest.TestCase):
+    def test_first_post_signal_fill_is_idempotent_and_isolated(self):
+        import psycopg
+        from buffettvalue.paper_portfolio import PostgresPaperLedger
+
+        account = "buffettvalue-paper-cycle-" + str(uuid4())
+        instrument = str(uuid4())
+        connection = psycopg.connect(os.environ["BUFFETT_PAPER_TEST_DSN"])
+        self.addCleanup(connection.close)
+        ledger = PostgresPaperLedger(connection)
+        filed_inputs = {
+            "free_cash_flow": {"value": 100, "filed_at": "2026-11-20", "period_end": "2026-09-30", "accession": "0000000001-26-000001"},
+            "shares": {"value": 10, "filed_at": "2026-11-20", "period_end": "2026-09-30", "accession": "0000000001-26-000001"},
+            "net_debt": {"value": 0, "filed_at": "2026-11-20", "period_end": "2026-09-30", "accession": "0000000001-26-000001"},
+        }
+        scenarios = [{"name": "explicit-test", "growth": 0.0, "discount": 0.1,
+                      "terminal_growth": 0.02, "years": 10}]
+        from buffettvalue.valuation import evaluate_dcf_scenarios
+        model = evaluate_dcf_scenarios(
+            filed_inputs=filed_inputs, price=10, quality_score=5, quality_max_score=6,
+            sec_cutoff="2026-11-30", signal_at="2026-12-01T20:00:00+00:00",
+            scenarios=scenarios)
+        intrinsic = min(row["intrinsic_per_share"] for row in model["scenarios"])
+        candidate = {
+            "signal_key": __import__("hashlib").sha256(
+                f"{instrument}|2026-12-01|test-policy|DCF_BUY".encode()).hexdigest(),
+            "side": "BUY", "status": "CANDIDATE", "instrument_id": instrument,
+            "symbol": "TEST", "mic": "XNAS", "currency": "EUR",
+            "identity_valid_from": "2020-01-01", "identity_valid_to": None,
+            "signal_at": "2026-12-01T20:00:00+00:00", "signal_market_date": "2026-12-01",
+            "sec_cutoff": "2026-11-30", "reference_price": 10,
+            "provider": "yahoo", "source": "MKD_OBSERVED", "quality_score": 5,
+            "quality_max_score": 6, "dcf_intrinsic_value": intrinsic,
+            "margin_of_safety": (intrinsic - 10) / intrinsic,
+            "fundamentals_filed_at": "2026-11-20", "filed_inputs": filed_inputs,
+            "scenarios": scenarios, "policy_id": "test-policy", "stop_loss_fraction": 0.1,
+            "market_evidence": {
+                "source": "MKD_OBSERVED", "instrument_id": instrument,
+                "symbol": "TEST", "mic": "XNAS", "currency": "EUR",
+                "provider": "yahoo", "date": "2026-12-01", "close": 10,
+                "revision": 1, "quality_status": "staged_unverified",
+                "published_at": "2026-12-01T19:00:00Z",
+                "first_available_at": "2026-12-01T19:01:00Z",
+                "ingested_at": "2026-12-01T19:02:00Z",
+                "observed_at": "2026-12-01T19:01:00Z",
+            }, "warning": PAPER_WARNING,
+            "simulation_only": True, "paper_eligible": False,
+            "live_execution_authorized": False,
+        }
+        report = {"as_of": "2026-12-01T20:00:00+00:00", "candidate_signals": [candidate],
+                  "persistent_warning": PAPER_WARNING,
+                  "paper": {"live_execution_authorized": False}}
+        calls = []
+        bar_available = {"enabled": False}
+
+        def market_reader(instrument_id, *, currency, mic, start, end, as_of):
+            calls.append((start, end))
+            items = []
+            for day_date in (start + timedelta(days=i)
+                             for i in range((end - start).days + 1)):
+                day = day_date.isoformat()
+                if day == "2026-12-02" and not bar_available["enabled"]:
+                    continue
+                if day_date.weekday() >= 5:
+                    continue
+                close = 10 if day == "2026-12-02" else (8 if day == "2026-12-03" else 8.5)
+                items.append({"date": day, "open": close, "high": close, "low": close,
+                              "close": close, "volume": 1000, "currency": "EUR", "provider": "yahoo",
+                              "revision": 1, "quality_status": "staged_unverified",
+                              "published_at": f"{day}T21:01:00Z",
+                              "first_available_at": f"{day}T21:02:00Z",
+                              "ingested_at": f"{day}T21:02:00Z",
+                              "observed_at": f"{day}T21:02:00Z"})
+            identity = {"instrument_id": instrument, "symbol": "TEST", "mic": "XNAS",
+                        "currency": "EUR", "provider": "yahoo", "valid_from": "2020-01-01",
+                        "valid_to": None}
+            return {"instrument_id": instrument, "paper_eligible": False,
+                    "point_in_time_verified": False, "instrument_identity": identity,
+                    "items": items}
+
+        from contextlib import nullcontext
+        scenario_policy = {"policy_id": "test-policy", "max_net_debt_age_days": 550,
+                           "stop_loss_fraction": 0.1, "scenarios": scenarios}
+        def run_pipeline(cycle_at, report_override=None):
+            return run_daily_paper_pipeline(
+                universe=UNIVERSE, as_of=cycle_at,
+                sec_user_agent="BuffettValue Research contact@example.org",
+                cache_dir="/tmp/unused", paper_simulation_only=True,
+                ledger_dsn="postgresql://isolated/buffettvalue-paper-test",
+                scenario_policy=scenario_policy, risk_policy=RISK_POLICY,
+                account_id=account,
+                connect_factory=lambda _dsn: nullcontext(connection),
+                scan_fn=lambda *args, **kwargs: dict(report_override or report),
+                market_reader=market_reader, fx_reader=None)
+        first = run_pipeline(datetime.fromisoformat("2026-12-03T23:00:00+00:00"))
+        replay_candidate = {**candidate, "signal_at": "2026-12-01T20:01:00+00:00"}
+        replay_report = {**report, "as_of": "2026-12-01T20:01:00+00:00",
+                         "candidate_signals": [replay_candidate]}
+        second = run_pipeline(datetime.fromisoformat("2026-12-03T23:00:00+00:00"),
+                              report_override=replay_report)
+        first_cycle = first["paper_runner"]["cycle"]
+        self.assertEqual(first["paper_runner"]["status"], "COMPLETED")
+        self.assertEqual(first_cycle["pending"][0]["reason"], "FIRST_POST_SIGNAL_SESSION_NOT_YET_PUBLISHED")
+        self.assertEqual(first_cycle["fills"], [])
+        pending_state = ledger.read_status(account)
+        self.assertEqual(pending_state["recent_signals"][0]["status"], "PENDING")
+        self.assertEqual(pending_state["trade_count"], 0)
+        self.assertEqual(second["paper_runner"]["cycle"]["status"], "DUPLICATE")
+        bar_available["enabled"] = True
+        retry = run_pipeline(datetime.fromisoformat("2026-12-04T23:00:00+00:00"))
+        self.assertEqual(len(retry["paper_runner"]["cycle"]["fills"]), 1)
+        exit_fill = run_daily_paper_cycle(
+            {**report, "candidate_signals": []}, ledger=ledger,
+            cycle_at=datetime.fromisoformat("2026-12-05T08:00:00+00:00"),
+            market_reader=market_reader, fx_reader=None, account_id=account,
+            paper_simulation_only=True, risk_policy=RISK_POLICY)
+        self.assertEqual(exit_fill["fills"][0]["side"], "SELL")
+        self.assertEqual(exit_fill["fills"][0]["exit_reason"], "STOP")
+        status = ledger.read_status(account)
+        self.assertEqual(status["positions"], [])
+        self.assertIn("staged_unverified", status["persistent_warning"])
+        self.assertFalse(status["paper_eligible"])
+        with connection.cursor() as cur:
+            cur.execute("SELECT count(*) FROM bv_paper_trade WHERE account_id=%s", (account,))
+            self.assertEqual(cur.fetchone()[0], 2)
+            cur.execute("SELECT cash FROM bv_paper_account WHERE account_id=%s", (account,))
+            self.assertGreater(float(cur.fetchone()[0]), 0)
+        connection.rollback()

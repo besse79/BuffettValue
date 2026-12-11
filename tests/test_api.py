@@ -14,7 +14,7 @@ class ApiTest(unittest.TestCase):
         self.assertFalse(self.client.get("/health").json()["paper_enabled"])
     def test_paper_status_is_read_only_and_explains_blockers(self):
         from unittest.mock import patch
-        with patch.dict("os.environ", {"BUFFETT_PAPER_DSN": ""}):
+        with patch.dict("os.environ", {"BUFFETTVALUE_PAPER_LEDGER_DSN": ""}):
             response = self.client.get("/v1/paper/status")
         self.assertEqual(response.status_code, 200)
         result = response.json()
@@ -24,14 +24,34 @@ class ApiTest(unittest.TestCase):
         self.assertEqual(result["initial_capital_eur"], "500.00")
         self.assertEqual(result["ledger_status"], "UNCONFIGURED")
         self.assertEqual(result["positions"], [])
-        self.assertTrue(any("BUFFETT_PAPER_DSN" in reason for reason in result["ineligibility_reasons"]))
+        self.assertIn("PAPER_SIMULATION_ONLY_NOT_EXPLICIT_TRUE", result["ineligibility_reasons"])
+        self.assertIn("BUFFETTVALUE_PAPER_LEDGER_DSN_NOT_CONFIGURED", result["ineligibility_reasons"])
         self.assertIsNone(result["cash_eur"])
         self.assertTrue(result["ineligibility_reasons"])
+
+    def test_paper_status_reports_runner_gate_without_enabling_or_writing(self):
+        from unittest.mock import patch
+        with patch.dict("os.environ", {"PAPER_SIMULATION_ONLY": "true",
+                                       "BUFFETTVALUE_PAPER_LEDGER_DSN": "postgresql://isolated/test",
+                                       "BUFFETTVALUE_DCF_SCENARIO_POLICY": "",
+                                       "BUFFETTVALUE_PAPER_RISK_POLICY": "",
+                                       "BUFFETTVALUE_UNIVERSE": "",
+                                       "SEC_USER_AGENT": ""}, clear=False), \
+             patch("buffettvalue.api.read_status_from_dsn", return_value={
+                 "status": "UNAVAILABLE", "positions": [], "trade_count": 0,
+                 "reason": "test isolated ledger not connected"}) as read_status:
+            result = self.client.get("/v1/paper/status").json()
+        self.assertEqual(result["runner_status"], "BLOCKED")
+        self.assertIn("DCF_SCENARIO_POLICY_NOT_CONFIGURED", result["runner_blockers"])
+        self.assertIn("PAPER_RISK_POLICY_NOT_CONFIGURED", result["runner_blockers"])
+        self.assertFalse(result["paper_enabled"])
+        self.assertFalse(result["live_execution_authorized"])
+        read_status.assert_called_once_with("postgresql://isolated/test", "buffettvalue-paper-500-eur")
 
     def test_daily_status_route_uses_persisted_diagnostics_and_fails_closed(self):
         from unittest.mock import patch
         with patch.dict("os.environ", {"SEC_USER_AGENT": "", "BUFFETTVALUE_UNIVERSE": "",
-                                       "BUFFETTVALUE_PAPER_DSN": "",
+                                       "BUFFETTVALUE_PAPER_LEDGER_DSN": "",
                                        "BUFFETTVALUE_REPORT_DIR": "/tmp/no-buffett-report"}, clear=False):
             response = self.client.get("/v1/research/daily/status")
         self.assertEqual(response.status_code, 200)
@@ -51,7 +71,7 @@ class ApiTest(unittest.TestCase):
             universe = Path(directory) / "universe.json"
             universe.write_text(json.dumps([{"ticker": "EXAMPLE"}]), encoding="utf-8")
             with patch.dict("os.environ", {"SEC_USER_AGENT": "", "BUFFETTVALUE_UNIVERSE": str(universe),
-                                           "BUFFETTVALUE_PAPER_DSN": "",
+                                           "BUFFETTVALUE_PAPER_LEDGER_DSN": "",
                                            "BUFFETTVALUE_REPORT_DIR": str(Path(directory) / "reports")}, clear=False):
                 result = self.client.get("/v1/research/daily/status").json()
         self.assertFalse(result["dated_universe_configured"])
