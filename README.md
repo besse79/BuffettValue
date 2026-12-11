@@ -1,20 +1,16 @@
 ## Configuration du contact SEC pour systemd
 
-Le contact est absent des services actuellement observés. Le code refuse les valeurs vides ou
-malformées et n'envoie aucune requête SEC tant que le contact n'est pas valide.
+Le service API charge le contact depuis `~/.config/buffettvalue/sec.env`. Pour utiliser le fichier
+protégé du workspace, lancez `scripts/install_sec_contact.sh` (ou passez-lui le chemin du fichier
+comme premier argument). Le script refuse un User-Agent vide ou manifestement factice, copie le
+fichier en mode `0600`, installe le drop-in systemd, sauvegarde les configurations précédentes,
+recharge systemd et redémarre uniquement l’API BuffettValue. En cas d’échec, il restaure les fichiers
+antérieurs et redémarre l’API avec l’ancienne configuration. Il n’active ni le runner PAPER ni aucun
+ordre.
 
-Pour configurer après avoir choisi votre propre adresse :
-1. Créez le fichier local ~/.config/buffettvalue/sec.env avec le User-Agent de l'application et votre vrai contact.
-   La valeur de remplacement REPLACE_WITH_REAL_EMAIL est volontairement invalide et ne doit pas être laissée telle quelle.
-2. Protégez ce fichier avec les permissions 0600; ne le versionnez pas.
-3. Installez le drop-in deploy/systemd/buffettvalue-preview-api.service.d/10-sec-contact.conf sous
-   ~/.config/systemd/user/buffettvalue-preview-api.service.d/.
-4. Exécutez systemctl --user daemon-reload, puis redémarrez uniquement le service API.
-5. Contrôlez GET /v1/paper/status, puis testez SEC après vérification de l’identité de l’émetteur.
-
-Le drop-in utilise un EnvironmentFile facultatif. En son absence, le service démarre en recherche
-et l'API renvoie 503 pour les téléchargements SEC. Vérifiez le chemin avec
-systemctl --user show buffettvalue-preview-api.service -p EnvironmentFiles; n'affichez pas les valeurs d'environnement.
+Vérifiez `systemctl --user show buffettvalue-preview-api.service -p EnvironmentFiles` sans afficher
+les valeurs d’environnement, puis `GET /v1/paper/status`. L’installation et le redémarrage doivent
+être réalisés avec les droits d’accès requis à `~/.config` et `~/.config/systemd/user`.
 
 # BuffettValue — recherche et valorisation sourcée
 
