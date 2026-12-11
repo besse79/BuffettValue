@@ -145,7 +145,7 @@ class DailyPipelineTests(unittest.TestCase):
         self.assertEqual(result["paper"]["status"], "BLOCKED")
         self.assertFalse(result["paper"]["live_execution_authorized"])
         self.assertIn("PAPER_CYCLE_DISABLED_BY_DEFAULT", result["paper"]["blockers"])
-        self.assertIn("BUFFETTVALUE_PAPER_DSN_NOT_CONFIGURED", result["paper"]["blockers"])
+        self.assertIn("BUFFETTVALUE_PAPER_LEDGER_DSN_NOT_CONFIGURED", result["paper"]["blockers"])
         self.assertIn("non certifiées", result["persistent_warning"])
         self.assertEqual(self.calls, [("sec", 1234567)])
 

@@ -1,0 +1,20 @@
+[Unit]
+Description=BuffettValue daily SEC/MKD research and isolated PAPER simulation for release %i
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/buffettvalue-preview/releases/%i
+Environment=PAPER_SIMULATION_ONLY=false
+EnvironmentFile=-%h/.config/buffettvalue/paper.env
+Environment=BUFFETTVALUE_UNIVERSE=%h/.config/buffettvalue/universe.json
+Environment=BUFFETTVALUE_DCF_SCENARIO_POLICY=%h/.config/buffettvalue/dcf-scenarios.json
+Environment=BUFFETTVALUE_PAPER_RISK_POLICY=%h/.config/buffettvalue/paper-risk.json
+Environment=BUFFETTVALUE_REPORT_DIR=%h/.local/state/buffettvalue/daily-research
+ExecStart=%h/buffettvalue-preview/releases/%i/.venv/bin/python -m buffettvalue.paper_daily_runner
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=%h/.cache/buffettvalue %h/.local/state/buffettvalue

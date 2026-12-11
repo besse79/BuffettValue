@@ -1,0 +1,10 @@
+[Unit]
+Description=Schedule BuffettValue daily SEC/MKD research and isolated PAPER simulation for release %i
+
+[Timer]
+OnCalendar=Mon..Fri *-*-* 03:15:00 Europe/Paris
+Persistent=true
+Unit=buffettvalue-paper-daily@%i.service
+
+[Install]
+WantedBy=timers.target

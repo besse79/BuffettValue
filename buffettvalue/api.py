@@ -13,6 +13,7 @@ from . import sec_download
 from .sec import summarize, net_debt as sec_net_debt
 from .fundamentals import fundamental_quality
 from .paper_portfolio import read_status_from_dsn
+from .paper_daily_runner import paper_runner_environment_status
 from .daily_pipeline import runtime_diagnostics
 from .identity import resolve_identity
 
@@ -37,23 +38,30 @@ class MarketDCF(BaseModel):
 
 @app.get("/v1/paper/status")
 def paper_status():
-    """Report ledger state read-only while keeping trading permanently disabled."""
-    missing = []
-    try:
-        sec_download.validate_user_agent(os.getenv("SEC_USER_AGENT"))
-    except ValueError:
-        missing.append(
-            "SEC_USER_AGENT is missing or invalid; configure ~/.config/buffettvalue/sec.env "
-            "with your own SEC contact. Automatic SEC remains fail-closed."
-        )
-    ledger = read_status_from_dsn(os.getenv("BUFFETT_PAPER_DSN"), "buffettvalue-paper-500-eur")
+    """Expose PAPER runner blockers and persisted ledger state read-only."""
+    runner = paper_runner_environment_status()
+    ledger_dsn = os.getenv("BUFFETTVALUE_PAPER_LEDGER_DSN")
+    isolation_blockers = {
+        "BUFFETTVALUE_PAPER_LEDGER_DSN_INVALID_OR_UNVERIFIABLE",
+        "PAPER_LEDGER_DSN_ISOLATION_CANNOT_BE_VERIFIED",
+        "PAPER_LEDGER_DSN_MUST_BE_SEPARATE_FROM_RESEARCH_OR_SHARED_LEDGER",
+    }
+    if isolation_blockers.intersection(runner.get("blockers", [])):
+        ledger = {"status": "BLOCKED", "positions": [], "trade_count": 0,
+                  "reason": "PAPER ledger DSN is not isolated or verifiable"}
+    else:
+        ledger = read_status_from_dsn(ledger_dsn, "buffettvalue-paper-500-eur")
+    missing = list(runner.get("blockers", []))
     if ledger.get("status") != "AVAILABLE":
-        missing.append(ledger.get("reason", "PAPER PostgreSQL account is not initialized"))
-    missing.append("No fully validated strategy signal is available for a simulation fill")
+        missing.append(ledger.get("reason", "BUFFETTVALUE_PAPER_LEDGER_UNAVAILABLE"))
     return {
         "mode": "RESEARCH_ONLY",
         "paper_enabled": False,
         "paper_eligible": False,
+        "live_execution_authorized": False,
+        "account_creation": False,
+        "runner_status": runner.get("status"),
+        "runner_blockers": runner.get("blockers", []),
         "ledger_status": ledger.get("status"),
         "initial_capital_eur": ledger.get("initial_cash_eur", "500.00"),
         "cash_eur": ledger.get("cash_eur"),
@@ -64,7 +72,7 @@ def paper_status():
         "recent_cycles": ledger.get("recent_cycles", []),
         "last_trade_at": ledger.get("last_trade_at"),
         "last_valuation": ledger.get("last_valuation"),
-        "ineligibility_reasons": missing,
+        "ineligibility_reasons": list(dict.fromkeys(missing)),
         "data_notice": "staged_unverified — PAPER simulation only, not certified. Live execution is never authorized.",
     }
 
@@ -77,7 +85,7 @@ def daily_research_status():
         universe_path=os.getenv("BUFFETTVALUE_UNIVERSE"),
         report_dir=os.getenv("BUFFETTVALUE_REPORT_DIR",
                              str(Path.home() / ".local/state/buffettvalue/daily-research")),
-        ledger=os.getenv("BUFFETTVALUE_PAPER_DSN"),
+        ledger=os.getenv("BUFFETTVALUE_PAPER_LEDGER_DSN"),
     )
 
 

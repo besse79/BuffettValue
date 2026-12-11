@@ -11,12 +11,41 @@ import json
 
 from .market_calendar import expected_sessions, identity_contains
 from .paper_portfolio import (
-    INITIAL_CASH_EUR, PostgresPaperLedger, size_long_position,
+    INITIAL_CASH_EUR, MAX_POSITIONS, MAX_POSITION_EQUITY_FRACTION,
+    MAX_TRADE_RISK_FRACTION, PostgresPaperLedger, size_long_position,
 )
 from .valuation import evaluate_dcf_scenarios
 
 PAPER_ACCOUNT_ID = "buffettvalue-paper-500-eur"
 PAPER_WARNING = "staged_unverified — simulation PAPER uniquement, non certifiée."
+
+
+def validate_risk_policy(policy):
+    """Require explicit risk limits bounded by the ledger's existing caps."""
+    required = {"policy_id", "stop_loss_fraction", "max_positions",
+                "max_trade_risk_fraction", "max_position_equity_fraction"}
+    if not isinstance(policy, dict) or set(policy) != required:
+        raise ValueError("PAPER_RISK_POLICY_REQUIRED_FIELDS_INVALID")
+    if not isinstance(policy["policy_id"], str) or not policy["policy_id"].strip():
+        raise ValueError("PAPER_RISK_POLICY_ID_REQUIRED")
+    raw_numbers = (policy["stop_loss_fraction"], policy["max_trade_risk_fraction"],
+                   policy["max_position_equity_fraction"])
+    if any(isinstance(value, bool) or not isinstance(value, (int, float))
+           for value in raw_numbers):
+        raise ValueError("PAPER_RISK_POLICY_NUMERIC_LIMITS_REQUIRED")
+    stop = Decimal(str(policy["stop_loss_fraction"]))
+    risk = Decimal(str(policy["max_trade_risk_fraction"]))
+    exposure = Decimal(str(policy["max_position_equity_fraction"]))
+    if (not all(value.is_finite() for value in (stop, risk, exposure))
+            or not Decimal(0) < stop < Decimal(1)
+            or not Decimal(0) < risk <= MAX_TRADE_RISK_FRACTION
+            or not Decimal(0) < exposure <= MAX_POSITION_EQUITY_FRACTION
+            or type(policy["max_positions"]) is not int
+            or not 1 <= policy["max_positions"] <= MAX_POSITIONS):
+        raise ValueError("PAPER_RISK_POLICY_OUTSIDE_LEDGER_LIMITS")
+    return {**policy, "stop_loss_fraction": stop,
+            "max_trade_risk_fraction": risk,
+            "max_position_equity_fraction": exposure}
 
 
 def _json(value):
@@ -57,8 +86,10 @@ def _quote_for_day(doc, *, signal, signal_market_date, instrument_id, symbol,
     if not identity_contains(as_of.astimezone(timezone.utc).date(), valid_from, valid_to):
         raise ValueError("MKD_IDENTITY_NOT_CURRENT_AT_EXECUTION")
     rows = [row for row in doc.get("items", []) if row.get("date") == expected_day]
+    if not rows:
+        raise LookupError("FIRST_POST_SIGNAL_SESSION_NOT_YET_PUBLISHED")
     if len(rows) != 1:
-        raise ValueError("MKD_EXPECTED_SESSION_BAR_MISSING_OR_AMBIGUOUS")
+        raise ValueError("MKD_EXPECTED_SESSION_BAR_AMBIGUOUS")
     row = rows[0]
     required = ("open", "high", "low", "close", "volume", "currency", "provider",
                 "revision", "quality_status", "published_at", "first_available_at",
@@ -153,7 +184,7 @@ def _next_execution_bar(signal, *, cycle_at, market_reader):
 def run_daily_paper_cycle(report, *, ledger: PostgresPaperLedger, cycle_at,
                           market_reader, fx_reader,
                           account_id=PAPER_ACCOUNT_ID,
-                          paper_simulation_only=False):
+                          paper_simulation_only=False, risk_policy=None):
     """Persist candidates and simulate first-post-signal fills when explicitly enabled.
 
     Disabled calls are read-only and do not initialize schema or accounts. When
@@ -167,6 +198,7 @@ def run_daily_paper_cycle(report, *, ledger: PostgresPaperLedger, cycle_at,
                 "paper_enabled": False, "paper_eligible": False,
                 "live_execution_authorized": False,
                 "persistent_warning": PAPER_WARNING}
+    validated_risk = validate_risk_policy(risk_policy)
     if (not isinstance(cycle_at, datetime) or cycle_at.tzinfo is None
             or cycle_at.utcoffset() is None):
         raise ValueError("cycle_at must be timezone aware")
@@ -177,8 +209,21 @@ def run_daily_paper_cycle(report, *, ledger: PostgresPaperLedger, cycle_at,
         raise ValueError("PAPER account must be isolated under the BuffettValue namespace")
     cycle_day = cycle_at.astimezone(timezone.utc).date()
     candidates = report["candidate_signals"]
-    cycle_input = {"as_of": report.get("as_of"), "candidate_signals": candidates,
-                   "cycle_date": cycle_day.isoformat()}
+    risk_evidence = {
+        "policy_id": validated_risk["policy_id"],
+        "stop_loss_fraction": str(validated_risk["stop_loss_fraction"]),
+        "max_positions": validated_risk["max_positions"],
+        "max_trade_risk_fraction": str(validated_risk["max_trade_risk_fraction"]),
+        "max_position_equity_fraction": str(validated_risk["max_position_equity_fraction"]),
+    }
+    stable_candidates = []
+    for candidate in candidates:
+        stable = dict(candidate) if isinstance(candidate, dict) else candidate
+        if isinstance(stable, dict):
+            stable.pop("signal_at", None)
+        stable_candidates.append(stable)
+    cycle_input = {"candidate_signals": stable_candidates,
+                   "cycle_date": cycle_day.isoformat(), "risk_policy": risk_evidence}
     input_hash = sha256(_json(cycle_input).encode("utf-8")).hexdigest()
     warning = report.get("persistent_warning", "")
     if "staged_unverified" not in warning:
@@ -267,14 +312,19 @@ def run_daily_paper_cycle(report, *, ledger: PostgresPaperLedger, cycle_at,
                 cur.execute("SELECT payload FROM bv_paper_signal WHERE account_id=%s AND signal_key=%s",
                             (account_id, signal_key))
                 stored = cur.fetchone()[0]
-                if _json(stored) != _json(candidate):
+                stored_stable = dict(stored)
+                candidate_stable = dict(candidate)
+                stored_stable.pop("signal_at", None)
+                candidate_stable.pop("signal_at", None)
+                if _json(stored_stable) != _json(candidate_stable):
                     raise ValueError("PAPER_SIGNAL_IDEMPOTENCY_CONFLICT")
 
         result = {"status": "COMPLETED", "mode": "PAPER_SIMULATION_ONLY",
                   "paper_enabled": True, "paper_eligible": False,
                   "live_execution_authorized": False, "account_id": account_id,
                   "cycle_date": cycle_day.isoformat(), "fills": [], "pending": [],
-                  "rejected": [], "persistent_warning": PAPER_WARNING}
+                  "rejected": [], "risk_policy": risk_evidence,
+                  "persistent_warning": PAPER_WARNING}
 
         position_blocked = _monitor_positions(
             connection, ledger, account_id=account_id, cycle_at=cycle_at,
@@ -296,7 +346,12 @@ def run_daily_paper_cycle(report, *, ledger: PostgresPaperLedger, cycle_at,
                 _set_signal_status(connection, account_id, signal_key, "REJECTED", reason)
                 result["rejected"].append({"signal_key": signal_key, "reason": reason})
                 continue
-            fraction = Decimal(str(candidate["stop_loss_fraction"]))
+            fraction = validated_risk["stop_loss_fraction"]
+            if Decimal(str(candidate.get("stop_loss_fraction"))) != fraction:
+                reason = "PAPER_STOP_POLICY_MISMATCH"
+                _set_signal_status(connection, account_id, signal_key, "REJECTED", reason)
+                result["rejected"].append({"signal_key": signal_key, "reason": reason})
+                continue
             if not fraction.is_finite() or fraction <= 0 or fraction >= 1:
                 reason = "PAPER_STOP_POLICY_INVALID"
                 _set_signal_status(connection, account_id, signal_key, "REJECTED", reason)
@@ -313,6 +368,9 @@ def run_daily_paper_cycle(report, *, ledger: PostgresPaperLedger, cycle_at,
             try:
                 _, quote = _next_execution_bar(candidate, cycle_at=cycle_at,
                                                market_reader=market_reader)
+            except LookupError as exc:
+                result["pending"].append({"signal_key": signal_key, "reason": str(exc)})
+                continue
             except ValueError as exc:
                 reason = str(exc)
                 _set_signal_status(connection, account_id, signal_key, "REJECTED", reason)
@@ -350,7 +408,10 @@ def run_daily_paper_cycle(report, *, ledger: PostgresPaperLedger, cycle_at,
             quantity = size_long_position(
                 cash_eur=cash, equity_eur=equity, price=price,
                 eur_per_unit=evidence["eur_per_unit"], stop_price=stop_price,
-                open_positions=int(open_positions))
+                open_positions=int(open_positions),
+                max_positions=validated_risk["max_positions"],
+                risk_fraction=validated_risk["max_trade_risk_fraction"],
+                exposure_fraction=validated_risk["max_position_equity_fraction"])
             if quantity <= 0:
                 reason = "PAPER_POSITION_SIZE_ZERO_UNDER_CASH_OR_RISK_LIMITS"
                 _set_signal_status(connection, account_id, signal_key, "REJECTED", reason)
@@ -365,6 +426,7 @@ def run_daily_paper_cycle(report, *, ledger: PostgresPaperLedger, cycle_at,
                 "filed_inputs": candidate["filed_inputs"],
                 "scenarios": candidate["scenarios"],
                 "policy_id": candidate["policy_id"],
+                "risk_policy": risk_evidence,
                 "simulation_only": True, "live_execution_authorized": False,
                 "warning": PAPER_WARNING,
             }

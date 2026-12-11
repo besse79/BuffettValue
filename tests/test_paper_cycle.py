@@ -1,9 +1,18 @@
 import os
 import unittest
-from datetime import datetime
+from datetime import datetime, timedelta
 from uuid import uuid4
 
 from buffettvalue.paper_cycle import PAPER_WARNING, run_daily_paper_cycle
+from buffettvalue.paper_daily_runner import run_daily_paper_pipeline
+
+RISK_POLICY = {"policy_id": "test-risk-v1", "stop_loss_fraction": 0.1,
+               "max_positions": 5, "max_trade_risk_fraction": 0.02,
+               "max_position_equity_fraction": 0.20}
+UNIVERSE = [{"ticker": "TEST", "cik": 1,
+             "instrument_id": "00000000-0000-0000-0000-000000000001",
+             "currency": "USD", "symbol": "TEST", "mic": "XNAS",
+             "valid_from": "2020-01-01", "identity_confirmed": True}]
 
 
 class DisabledPaperCycleTests(unittest.TestCase):
@@ -76,48 +85,69 @@ class PostgresPaperCycleTests(unittest.TestCase):
                   "persistent_warning": PAPER_WARNING,
                   "paper": {"live_execution_authorized": False}}
         calls = []
+        bar_available = {"enabled": False}
 
         def market_reader(instrument_id, *, currency, mic, start, end, as_of):
             calls.append((start, end))
-            day = start.isoformat()
-            close = 10 if day == "2026-12-02" else (8 if day == "2026-12-03" else 8.5)
-            row = {"date": day, "open": close, "high": close, "low": close,
-                   "close": close, "volume": 1000, "currency": "EUR", "provider": "yahoo",
-                   "revision": 1, "quality_status": "staged_unverified",
-                   "published_at": f"{day}T21:01:00Z",
-                   "first_available_at": f"{day}T21:02:00Z",
-                   "ingested_at": f"{day}T21:02:00Z",
-                   "observed_at": f"{day}T21:02:00Z"}
+            items = []
+            for day_date in (start + timedelta(days=i)
+                             for i in range((end - start).days + 1)):
+                day = day_date.isoformat()
+                if day == "2026-12-02" and not bar_available["enabled"]:
+                    continue
+                if day_date.weekday() >= 5:
+                    continue
+                close = 10 if day == "2026-12-02" else (8 if day == "2026-12-03" else 8.5)
+                items.append({"date": day, "open": close, "high": close, "low": close,
+                              "close": close, "volume": 1000, "currency": "EUR", "provider": "yahoo",
+                              "revision": 1, "quality_status": "staged_unverified",
+                              "published_at": f"{day}T21:01:00Z",
+                              "first_available_at": f"{day}T21:02:00Z",
+                              "ingested_at": f"{day}T21:02:00Z",
+                              "observed_at": f"{day}T21:02:00Z"})
             identity = {"instrument_id": instrument, "symbol": "TEST", "mic": "XNAS",
                         "currency": "EUR", "provider": "yahoo", "valid_from": "2020-01-01",
                         "valid_to": None}
             return {"instrument_id": instrument, "paper_eligible": False,
                     "point_in_time_verified": False, "instrument_identity": identity,
-                    "items": [row]}
+                    "items": items}
 
-        first = run_daily_paper_cycle(report, ledger=ledger,
-            cycle_at=datetime.fromisoformat("2026-12-03T23:00:00+00:00"),
-            market_reader=market_reader, fx_reader=None, account_id=account,
-            paper_simulation_only=True)
-        second = run_daily_paper_cycle(report, ledger=ledger,
-            cycle_at=datetime.fromisoformat("2026-12-03T23:00:00+00:00"),
-            market_reader=market_reader, fx_reader=None, account_id=account,
-            paper_simulation_only=True)
-        self.assertEqual(first["status"], "COMPLETED")
-        self.assertEqual(len(first["fills"]), 1)
-        self.assertEqual(second["status"], "DUPLICATE")
-        self.assertEqual(calls, [(datetime(2026, 12, 2).date(), datetime(2026, 12, 2).date())])
-        exit_signal = run_daily_paper_cycle(
-            {**report, "candidate_signals": []}, ledger=ledger,
-            cycle_at=datetime.fromisoformat("2026-12-04T08:00:00+00:00"),
-            market_reader=market_reader, fx_reader=None, account_id=account,
-            paper_simulation_only=True)
-        self.assertEqual(exit_signal["pending"][0]["reason"], "EXIT_SIGNAL_AWAITS_NEXT_SESSION")
+        from contextlib import nullcontext
+        scenario_policy = {"policy_id": "test-policy", "max_net_debt_age_days": 550,
+                           "stop_loss_fraction": 0.1, "scenarios": scenarios}
+        def run_pipeline(cycle_at, report_override=None):
+            return run_daily_paper_pipeline(
+                universe=UNIVERSE, as_of=cycle_at,
+                sec_user_agent="BuffettValue Research contact@example.org",
+                cache_dir="/tmp/unused", paper_simulation_only=True,
+                ledger_dsn="postgresql://isolated/buffettvalue-paper-test",
+                scenario_policy=scenario_policy, risk_policy=RISK_POLICY,
+                account_id=account,
+                connect_factory=lambda _dsn: nullcontext(connection),
+                scan_fn=lambda *args, **kwargs: dict(report_override or report),
+                market_reader=market_reader, fx_reader=None)
+        first = run_pipeline(datetime.fromisoformat("2026-12-03T23:00:00+00:00"))
+        replay_candidate = {**candidate, "signal_at": "2026-12-01T20:01:00+00:00"}
+        replay_report = {**report, "as_of": "2026-12-01T20:01:00+00:00",
+                         "candidate_signals": [replay_candidate]}
+        second = run_pipeline(datetime.fromisoformat("2026-12-03T23:00:00+00:00"),
+                              report_override=replay_report)
+        first_cycle = first["paper_runner"]["cycle"]
+        self.assertEqual(first["paper_runner"]["status"], "COMPLETED")
+        self.assertEqual(first_cycle["pending"][0]["reason"], "FIRST_POST_SIGNAL_SESSION_NOT_YET_PUBLISHED")
+        self.assertEqual(first_cycle["fills"], [])
+        pending_state = ledger.read_status(account)
+        self.assertEqual(pending_state["recent_signals"][0]["status"], "PENDING")
+        self.assertEqual(pending_state["trade_count"], 0)
+        self.assertEqual(second["paper_runner"]["cycle"]["status"], "DUPLICATE")
+        bar_available["enabled"] = True
+        retry = run_pipeline(datetime.fromisoformat("2026-12-04T23:00:00+00:00"))
+        self.assertEqual(len(retry["paper_runner"]["cycle"]["fills"]), 1)
         exit_fill = run_daily_paper_cycle(
             {**report, "candidate_signals": []}, ledger=ledger,
             cycle_at=datetime.fromisoformat("2026-12-05T08:00:00+00:00"),
             market_reader=market_reader, fx_reader=None, account_id=account,
-            paper_simulation_only=True)
+            paper_simulation_only=True, risk_policy=RISK_POLICY)
         self.assertEqual(exit_fill["fills"][0]["side"], "SELL")
         self.assertEqual(exit_fill["fills"][0]["exit_reason"], "STOP")
         status = ledger.read_status(account)

@@ -366,8 +366,8 @@ def run_daily_scan(universe, *, as_of, sec_user_agent, cache_dir,
         paper_blockers.append("NO_QUALIFIED_DCF_CANDIDATE_SIGNALS")
     if user_agent is None:
         paper_blockers.append("SEC_CONTACT_NOT_CONFIGURED")
-    if not os.getenv("BUFFETTVALUE_PAPER_DSN"):
-        paper_blockers.append("BUFFETTVALUE_PAPER_DSN_NOT_CONFIGURED")
+    if not os.getenv("BUFFETTVALUE_PAPER_LEDGER_DSN"):
+        paper_blockers.append("BUFFETTVALUE_PAPER_LEDGER_DSN_NOT_CONFIGURED")
     if not ranked:
         paper_blockers.append("NO_CURRENT_RESEARCH_RANKED_CANDIDATES")
     return {

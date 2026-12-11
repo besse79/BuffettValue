@@ -534,7 +534,7 @@ def read_status_from_dsn(dsn, account_id="buffettvalue-paper-500-eur"):
     if not isinstance(dsn, str) or not dsn.strip():
         return {"status": "UNCONFIGURED", "paper_enabled": False,
                 "paper_eligible": False, "positions": [], "trade_count": 0,
-                "reason": "BUFFETT_PAPER_DSN is not configured"}
+                "reason": "BUFFETTVALUE_PAPER_LEDGER_DSN is not configured"}
     try:
         import psycopg
     except ImportError:
