@@ -130,7 +130,7 @@ def assess(issuer, quote, session, *, acceptance_only=False, reviews=None):
     return result
 
 
-def report(index, quotes, session, acceptance_only=False, reviews=None):
+def report(index, quotes, session, acceptance_only=False, reviews=None, debt_facts=None):
     metadata = json.loads(index.read_bytes())
     rows, counts = [], Counter()
     for cik, (key, digest) in metadata["chunks"].items():
@@ -143,6 +143,12 @@ def report(index, quotes, session, acceptance_only=False, reviews=None):
         if str(issuer["cik"]) != cik:
             raise ValueError("index identity mismatch")
         row = assess(issuer, quotes.get(cik), session, acceptance_only=acceptance_only, reviews=reviews)
+        if debt_facts is not None:
+            from .debt_bounds import diagnose
+            review = diagnose(debt_facts, issuer, row, session, acceptance_only=acceptance_only)
+            if review:
+                row["debt_diagnostic"] = review
+                counts["DIAGNOSTIC_" + review.get("reason", review["status"])] += 1
         rows.append(row)
         counts.update(row["blockers"] or ["VALUED"])
         if "debt_review" in row:
@@ -159,7 +165,9 @@ if __name__ == "__main__":
     parser.add_argument("session", type=date.fromisoformat)
     parser.add_argument("--acceptance-only", action="store_true")
     parser.add_argument("--reviews", type=Path)
+    parser.add_argument("--debt-facts", type=Path)
     args = parser.parse_args()
     print(json.dumps(report(args.index, json.loads(args.quotes.read_bytes()), args.session,
-                            args.acceptance_only, load_reviews(args.reviews) if args.reviews else None),
+                            args.acceptance_only, load_reviews(args.reviews) if args.reviews else None,
+                            args.debt_facts),
                      allow_nan=False, sort_keys=True))
