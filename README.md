@@ -842,3 +842,27 @@ Le ROE exige les fonds propres aux deux bornes de l’exercice dans le même dé
 descriptif divise le résultat opérationnel après impôt effectif par la moyenne des fonds
 propres de la société mère augmentés de la dette nette aux deux bornes. La conversion du
 bénéfice divise le flux de trésorerie opérationnel par le bénéfice net positif.
+
+### Simulation chronologique multi-actifs
+
+`buffettvalue.portfolio_research.simulate` reçoit les séances triées, les cours de clôture
+USD, le dernier taux EUR par USD connu avant chaque séance, les valorisations et les dividendes
+par date et instrument. Chaque valorisation porte la valeur intrinsèque, la note de résilience,
+la date de disponibilité et la concordance du dépôt. La simulation vérifie la date, la note et
+la marge puis revérifie le prix d’entrée à la clôture suivante. La sortie suit le même décalage
+après franchissement du stop de 10 % ou convergence. Chaque fenêtre démarre avec 500 EUR.
+La sélection des identités, le calendrier, les opérations sur titres et la provenance des
+cours et des comptes doivent être vérifiés en amont. Les résultats restent exploratoires.
+
+Par défaut le coût de sensibilité vaut 0,50 EUR par exécution, 10 points de base de glissement
+et 10 de conversion. Les frais proportionnels sont paramétrables. Les montants fractionnés
+sont arrondis par défaut à six décimales vers le bas lorsque `fractional=True`. Le nombre
+de positions, le risque théorique au stop frais compris et le poids par ligne sont bornés par
+les constantes PAPER. Les dividendes restent des créances brutes indisponibles pour les achats.
+Les positions ouvertes sont valorisées sans vente finale fictive.
+
+La rotation est le montant brut des achats et ventes sur le capital de départ. Le ratio de
+Sharpe emploie la volatilité d’échantillon des rendements journaliers et le Sortino la moyenne
+quadratique de leur partie négative. Les deux utilisent un objectif nul et 252 séances par
+an. La durée et le taux de réussite portent sur les positions clôturées. Les ratios avec
+dénominateur nul sont absents. L’annualisation du rendement exige au moins 365 jours.
