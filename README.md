@@ -917,3 +917,33 @@ cette option. L’absence de fichiers, une empreinte erronée ou deux univers di
 entraînent une réponse 503. Le dossier de publication reste accessible au seul exploitant.
 La présence des empreintes garantit la cohérence des fichiers avec le manifeste local.
 Elle ne démontre ni l’indépendance des sources ni la validité historique de la composition.
+
+### Sensibilité à la dette non résolue
+
+Le diagnostic hors ligne utilise les archives privées Company Facts déjà reçues.
+Exemple de commande depuis la racine du dépôt, avec une date de séance ISO.
+
+```sh
+python -m buffettvalue.coverage index.json quotes.json "$SESSION" \
+  --acceptance-only --reviews "$REVIEWS" --debt-facts "$FACTS"
+```
+
+Le répertoire des archives contient un sous-répertoire par date UTC de réception
+et un fichier gzip par empreinte SHA-256 du document décompressé. Le contrôle
+porte sur l’URL SEC, le CIK, la réception, l’acceptation, le dépôt, la période,
+l’unité, le FCF et le nombre d’actions. Les montants instantanés du bilan doivent
+appartenir à un même dépôt et le bilan consolidé doit être équilibré.
+
+Pour une dette comptabilisée au bilan, le plancher brut additionne uniquement
+les échéances courantes et non courantes de la dette à long terme. Le plafond
+brut correspond à la totalité des passifs comptabilisés. Les autres composantes
+peuvent se chevaucher et ne sont jamais additionnées à ces bornes. La trésorerie
+est soustraite une fois pour chaque borne de dette nette. Chaque scénario DCF
+applique la dette nette maximale à la valeur basse et minimale à la valeur haute.
+
+Le champ optionnel `debt_diagnostic` sert à prioriser les revues. Les conflits
+d’agrégats restent exclus. Les intervalles ne couvrent ni les engagements hors
+bilan ni l’incertitude sur les hypothèses du modèle. Ils conservent les motifs
+d’exclusion, sans valorisation ponctuelle, signal ou admission PAPER. Le mode
+fondé sur l’acceptation SEC seule reste exploratoire et ne prouve aucune
+disponibilité historique au moment de la décision.
