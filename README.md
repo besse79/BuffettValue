@@ -810,3 +810,35 @@ can be repeated. Compare balances and row counts before resuming the timer. Exis
 ledgers require no migration. Roll back to the last compatible fractional release. A legacy
 release is safe only with its matching verified backup before any later activity. Never round
 a fractional position to restore an integer schema.
+
+### Couverture fondamentale hors ligne
+
+`python -m buffettvalue.coverage index.json quotes.json 2026-12-11` produit du JSON sur la sortie standard.
+Le format 1 exige un index `chunks` associant chaque CIK à une paire clé et SHA-256 du JSON
+décompressé de `private/<clé>.gz`. Un dossier conserve CIK, symboles, empreinte et heure de
+réception de Company Facts, chronologie EDGAR par accession et les observations normalisées
+(taxonomie, concept, unité, début ou chaîne vide, fin, acceptation UTC, accession, valeurs,
+indicateurs de révision). Les conflits de même date restent dans les observations.
+Les flux annuels couvrent 330 à 380 jours. Les marges trimestrielles emploient des flux
+10-Q autonomes de 75 à 105 jours lorsqu’ils existent dans l’archive. Les montants cumulés
+de deux ou trois trimestres restent séparés.
+
+Les cours par CIK portent `cik, symbol, mic, instrument_id, currency, date, close, observed,
+split_quarantine`. Le contrôle strict demande aussi `identity_valid_from, identity_valid_to,
+close_time`, la réception de la clôture le jour de la séance et celle des comptes avant la
+séance. L’option `--acceptance-only` permet uniquement une étude descriptive sur la référence
+courante, avec les dates de dépôt et d’acceptation antérieures à la séance. Aucun des deux
+modes ne certifie les compositions historiques ni ne déclenche de signal.
+
+L’option `--reviews dossier` contrôle les empreintes des fichiers `bridges.json`,
+`sources.json` et des dépôts primaires archivés sous `private`. Elle rapproche les décompositions
+de dette avec l’agrégat déclaré ou la dette longue décomposée et la dette courte explicite.
+Les obstacles initiaux restent visibles et les calculs supplémentaires apparaissent sous
+`VALUED_WITH_REVIEW`. Les documents non révisés ne sont jamais admis par équivalence.
+La sensibilité sur dix ans utilise croissance, actualisation et taux terminal de 1/11/1 %,
+3/10/2 % et 5/9/3 %. Seul le scénario central reprend les hypothèses du cycle configuré.
+
+Le ROE exige les fonds propres aux deux bornes de l’exercice dans le même dépôt. Le ROIC
+descriptif divise le résultat opérationnel après impôt effectif par la moyenne des fonds
+propres de la société mère augmentés de la dette nette aux deux bornes. La conversion du
+bénéfice divise le flux de trésorerie opérationnel par le bénéfice net positif.

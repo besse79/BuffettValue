@@ -7,7 +7,8 @@ from datetime import date, timedelta
 from math import isfinite
 import re
 
-from .sec import summarize
+from .sec import (summarize, net_debt, NET_DEBT_TAGS, ADDITIONAL_DEBT_TAGS,
+                  RECONCILED_DEBT_TAGS, UNMODELED_DEBT_TAGS)
 from .research import quality_score
 
 FLOW_TAGS = {
@@ -21,7 +22,7 @@ FORMS = {"10-K", "10-K/A"}
 _ACCESSION = re.compile(r"^[0-9]{10}-[0-9]{2}-[0-9]{6}$")
 
 
-def _annual_rows(document, tags, unit, cutoff):
+def _period_rows(document, tags, unit, cutoff, forms=FORMS, duration=(330, 380)):
     """Return latest per-period facts; same-day filing ambiguity stays unresolved."""
     facts = document.get("facts", {}).get("us-gaap", {})
     rows_by_period = {}
@@ -32,7 +33,7 @@ def _annual_rows(document, tags, unit, cutoff):
         for row in entries:
             if not isinstance(row, dict):
                 raise ValueError("invalid SEC fact row")
-            if row.get("form") not in FORMS:
+            if row.get("form") not in forms:
                 continue
             try:
                 start = date.fromisoformat(row["start"])
@@ -41,7 +42,7 @@ def _annual_rows(document, tags, unit, cutoff):
                 value = row["val"]
             except (KeyError, TypeError, ValueError):
                 continue
-            if not 330 <= (end-start).days <= 380 or filed < end or filed > cutoff or end > cutoff:
+            if not duration[0] <= (end-start).days <= duration[1] or filed < end or filed > cutoff or end > cutoff:
                 continue
             accession = row.get("accn")
             if not isinstance(accession, str) or not _ACCESSION.fullmatch(accession):
@@ -68,10 +69,10 @@ def _annual_rows(document, tags, unit, cutoff):
     return selected
 
 
-def _latest_equity(document, period_end, accession, filed):
+def _latest_equity(document, period_end, accession, filed, tags=EQUITY_TAGS):
     facts = document.get("facts", {}).get("us-gaap", {})
     candidates = []
-    for tag in EQUITY_TAGS:
+    for tag in tags:
         entries = facts.get(tag, {}).get("units", {}).get("USD", [])
         if not isinstance(entries, list):
             return None
@@ -90,6 +91,47 @@ def _latest_equity(document, period_end, accession, filed):
     return candidates[0]
 
 
+def _invested_capital(document, end, accession, filed):
+    """Match both balance sheet endpoints to the income statement accession."""
+    gaap = document["facts"].get("us-gaap", {})
+    period = end.isoformat()
+    scoped = {}
+    for tag in (NET_DEBT_TAGS + ADDITIONAL_DEBT_TAGS + tuple(RECONCILED_DEBT_TAGS)
+                + UNMODELED_DEBT_TAGS):
+        entry = gaap.get(tag, {})
+        rows = [r for r in entry.get("units", {}).get("USD", [])
+                if isinstance(r, dict) and r.get("end") == period
+                and r.get("filed") == filed.isoformat() and r.get("accn") == accession
+                and r.get("form") in FORMS]
+        if rows:
+            scoped[tag] = {"units": {"USD": rows}}
+    # For this metric use only the separately identified parent equity.
+    # Consolidated equity including non-controlling interests has another scope.
+    equity = _latest_equity(document, end, accession, filed, tags=("StockholdersEquity",))
+    if equity is None or equity <= 0:
+        return None
+    debt = net_debt({"facts": {"us-gaap": scoped}}, filed)
+    if debt["status"] != "AVAILABLE" or debt["accession"] != accession:
+        return None
+    capital = equity + debt["value_usd"]
+    return capital if isfinite(capital) and capital > 0 else None
+
+
+def _roic(document, period, accession, filed, operating_income, tax_rows):
+    tax, pretax = (rows.get(period, {}) for rows in tax_rows)
+    if any(row.get("status") != "AVAILABLE" or row["accession"] != accession
+           or row["filed"] != filed for row in (tax, pretax)):
+        return None
+    if pretax["value"] <= 0 or not 0 <= tax["value"] <= pretax["value"]:
+        return None
+    first = _invested_capital(document, period[0] - timedelta(days=1), accession, filed)
+    last = _invested_capital(document, period[1], accession, filed)
+    if first is None or last is None:
+        return None
+    result = operating_income * (1 - tax["value"] / pretax["value"]) / ((first + last) / 2)
+    return result if isfinite(result) else None
+
+
 def fundamental_quality(document, as_of):
     """Calculate SEC-backed margins and an existing FCF resilience score.
 
@@ -103,8 +145,12 @@ def fundamental_quality(document, as_of):
     if not isinstance(document, dict) or not isinstance(document.get("facts"), dict):
         raise ValueError("invalid SEC Company Facts document")
 
-    selected = {name: _annual_rows(document, tags, "USD", cutoff)
+    selected = {name: _period_rows(document, tags, "USD", cutoff)
                 for name, tags in FLOW_TAGS.items()}
+    tax_rows = [_period_rows(document, (tag,), "USD", cutoff) for tag in (
+        "IncomeTaxExpenseBenefit",
+        "IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest",
+    )]
     fcf_summary = summarize(document, cutoff)
     fcf_rows = {(date.fromisoformat(row["period_start"]), date.fromisoformat(row["period_end"])): row
                 for row in fcf_summary["annual_fcf"]}
@@ -147,10 +193,14 @@ def fundamental_quality(document, as_of):
             item["revenue_growth"] = growth if growth is None or isfinite(growth) else None
         else:
             item["revenue_growth"] = None
-        prior_equity = None
-        if prior is not None:
-            prior_equity = _latest_equity(document, date.fromisoformat(prior["period_end"]),
-                                          item["accession"], date.fromisoformat(item["filed"]))
+        # The opening balance is the day before this fiscal year, even
+        # when another year's income statement is incomplete.
+        prior_equity = _latest_equity(document, period[0] - timedelta(days=1),
+                                      item["accession"], date.fromisoformat(item["filed"]))
+        item["roic"] = _roic(document, period, item["accession"], next(iter(filed_dates)),
+                             income, tax_rows)
+        conversion = fcf["operating_cash_flow_usd"] / net_income if net_income > 0 else None
+        item["cash_conversion"] = conversion if conversion is None or isfinite(conversion) else None
         current_equity = _latest_equity(document, period[1], item["accession"],
                                         date.fromisoformat(item["filed"]))
         roe = (net_income / ((prior_equity + current_equity) / 2)
@@ -176,3 +226,27 @@ def fundamental_quality(document, as_of):
         "paper_eligible": False, "signal_generated": False,
         "reason": None if latest else "NO_COMPLETE_SAME_FILING_ANNUAL_FACT_SET",
     }
+
+
+def quarterly_margins(document, cutoff):
+    """Standalone 10-Q flows only. Never infer a quarter by subtracting YTD totals."""
+    rows = [_period_rows(document, tags, "USD", cutoff, {"10-Q", "10-Q/A"}, (75, 105))
+            for tags in FLOW_TAGS.values()]
+    periods = set.union(*(set(series) for series in rows))
+    if not periods:
+        return None
+    latest_end = max(period[1] for period in periods)
+    latest = [period for period in periods if period[1] == latest_end]
+    if len(latest) != 1:
+        return None
+    period = latest[0]
+    metrics = [series.get(period, {}) for series in rows]
+    if (any(row.get("status") != "AVAILABLE" for row in metrics)
+            or len({(row["accession"], row["filed"]) for row in metrics}) != 1):
+        return None
+    operating, revenue, net = (row["value"] for row in metrics)
+    if revenue <= 0 or not all(isfinite(x/revenue) for x in (operating, net)):
+        return None
+    return dict(period_start=period[0].isoformat(), period_end=period[1].isoformat(),
+                filed=metrics[0]["filed"].isoformat(), accession=metrics[0]["accession"],
+                revenue_usd=revenue, operating_margin=operating/revenue, net_margin=net/revenue)
