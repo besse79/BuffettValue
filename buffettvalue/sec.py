@@ -44,6 +44,39 @@ def net_debt(document, as_of):
     if not ends:
         return {"status": "MISSING"}
     end = max(ends)
+    # Reviewed presentation in Adobe's 2026 Q3 10-Q, balance sheet,
+    # context c-3 (USD millions). LongTermDebt is under long-term liabilities
+    # here, NOT a total including DebtCurrent. Never infer this for another
+    # period or accession. Require every observed component to reconcile.
+    if document.get("cik") == 796343 and end == date(2026, 8, 28):
+        accession = "0000796343-26-000156"
+        review = {"DebtCurrent": 1597000000, "LongTermDebt": 4766000000,
+                  "CashAndCashEquivalentsAtCarryingValue": 4359000000}
+        components = {}
+        for tag, items in {**rows, **additional, **aggregates, **extras}.items():
+            current = [r for r, filed, day in items if day == end]
+            if not current:
+                continue
+            if (tag not in review or len(current) != 1
+                    or current[0].get("accn") != accession
+                    or current[0].get("form") != "10-Q"
+                    or current[0].get("filed") != "2026-09-22"
+                    or current[0].get("start") is not None
+                    or _numeric_value(current[0]) != review[tag]):
+                return {"status": "UNRESOLVED", "period_end": end.isoformat()}
+            components[tag] = _numeric_value(current[0])
+        if components != review:
+            return {"status": "UNRESOLVED", "period_end": end.isoformat()}
+        return dict(status="AVAILABLE", period_end=end.isoformat(), accession=accession,
+                    filed="2026-09-22", components_usd=components,
+                    statement_sha256="16398b65cc45ea0860b6b0b26d3df36634119a24e5f09a406365694851b00042",
+                    value_usd=components["DebtCurrent"] + components["LongTermDebt"]
+                    - components["CashAndCashEquivalentsAtCarryingValue"],
+                    not_reported_additional_debt_tags=list(ADDITIONAL_DEBT_TAGS),
+                    included_additional_debt_usd={}, reconciled_debt_aggregates_usd={},
+                    reported_zero_unmodeled_components=[],
+                    excluded_operating_lease_tags=["OperatingLeaseLiabilityCurrent",
+                                                   "OperatingLeaseLiabilityNoncurrent"])
     chosen = []
     for tag in NET_DEBT_TAGS:
         candidates = [(row, filed) for row, filed, day in rows[tag] if day == end]
@@ -244,7 +277,27 @@ def _annual(document, tag, as_of):
             set(result), unresolved_ends)
 
 def _shares(document, as_of):
-    rows = _facts(document, "dei", "EntityCommonStockSharesOutstanding", "shares", as_of)
+    # Adobe 2009 10-K cover states January 15, 2010. The DEI XBRL
+    # context instead says June 15 after filing. Never substitute a date.
+    # Only disregard the exact obsolete instant when a later, independently
+    # filed share count supersedes both dates. Keep the raw document intact.
+    tag = "EntityCommonStockSharesOutstanding"
+    excluded = []
+    source = document
+    if document.get("cik") == 796343:
+        dei = document.get("facts", {}).get("dei", {})
+        entries = dei.get(tag, {}).get("units", {}).get("shares", [])
+        bad = dict(end="2010-06-15", val=524119635, accn="0000796343-10-000003",
+                   fy=2009, fp="FY", form="10-K", filed="2010-01-22")
+        if isinstance(entries, list) and entries.count(bad) == 1 and as_of.isoformat() > bad["end"]:
+            remaining = [entry for entry in entries if entry != bad]
+            source = {"facts": {"dei": {tag: {"units": {"shares": remaining}}}}}
+            excluded.append(bad)
+    rows = _facts(source, "dei", tag, "shares", as_of)
+    if excluded and not any(end.isoformat() > bad["end"] and row.get("accn")
+                            and row["accn"] != bad["accn"] and row.get("form") in ("10-K", "10-Q")
+                            and (_numeric_value(row) or 0) > 0 for row, filed, end in rows):
+        raise ValueError("SEC period end after filing date")
     rows += _facts(document, "us-gaap", "CommonStockSharesOutstanding", "shares", as_of)
     if not rows:
         return None, "MISSING"
@@ -264,7 +317,8 @@ def _shares(document, as_of):
                    (not isinstance(row["accn"], str) or not row["accn"].strip()))
                    for row in latest_rows)):
         return None, "UNRESOLVED"
-    return {"value": next(iter(values)), "filed": filed.isoformat(), "end": end.isoformat(),
+    return {**({"excluded_obsolete_facts": excluded} if excluded else {}),
+            "value": next(iter(values)), "filed": filed.isoformat(), "end": end.isoformat(),
             "accessions": sorted({row["accn"] for row in latest_rows if row.get("accn") is not None}),
             "provenance_complete": all(row.get("accn") is not None for row in latest_rows)}, "AVAILABLE"
 

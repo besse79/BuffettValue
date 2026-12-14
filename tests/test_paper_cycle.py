@@ -34,6 +34,15 @@ class DisabledPaperCycleTests(unittest.TestCase):
 @unittest.skipUnless(os.getenv("BUFFETT_PAPER_TEST_DSN"), "isolated PostgreSQL DSN not configured")
 class PostgresPaperCycleTests(unittest.TestCase):
     def test_first_post_signal_fill_is_idempotent_and_isolated(self):
+        self._exercise(False)
+
+    def test_expired_first_session_is_not_backdated(self):
+        self._exercise(True)
+
+    def test_delayed_observation_usd_and_dated_fx(self):
+        self._exercise(False, "USD")
+
+    def _exercise(self, delayed, currency="EUR"):
         import psycopg
         from buffettvalue.paper_portfolio import PostgresPaperLedger
 
@@ -59,7 +68,7 @@ class PostgresPaperCycleTests(unittest.TestCase):
             "signal_key": __import__("hashlib").sha256(
                 f"{instrument}|2026-12-01|test-policy|DCF_BUY".encode()).hexdigest(),
             "side": "BUY", "status": "CANDIDATE", "instrument_id": instrument,
-            "symbol": "TEST", "mic": "XNAS", "currency": "EUR",
+            "symbol": "TEST", "mic": "XNAS", "currency": currency,
             "identity_valid_from": "2020-01-01", "identity_valid_to": None,
             "signal_at": "2026-12-01T20:00:00+00:00", "signal_market_date": "2026-12-01",
             "sec_cutoff": "2026-11-30", "reference_price": 10,
@@ -70,7 +79,7 @@ class PostgresPaperCycleTests(unittest.TestCase):
             "scenarios": scenarios, "policy_id": "test-policy", "stop_loss_fraction": 0.1,
             "market_evidence": {
                 "source": "MKD_OBSERVED", "instrument_id": instrument,
-                "symbol": "TEST", "mic": "XNAS", "currency": "EUR",
+                "symbol": "TEST", "mic": "XNAS", "currency": currency,
                 "provider": "yahoo", "date": "2026-12-01", "close": 10,
                 "revision": 1, "quality_status": "staged_unverified",
                 "published_at": "2026-12-01T19:00:00Z",
@@ -98,15 +107,16 @@ class PostgresPaperCycleTests(unittest.TestCase):
                 if day_date.weekday() >= 5:
                     continue
                 close = 10 if day == "2026-12-02" else (8 if day == "2026-12-03" else 8.5)
+                pub = (day_date + timedelta(days=1)).isoformat()
                 items.append({"date": day, "open": close, "high": close, "low": close,
-                              "close": close, "volume": 1000, "currency": "EUR", "provider": "yahoo",
+                              "close": close, "volume": 1000, "currency": currency, "provider": "yahoo",
                               "revision": 1, "quality_status": "staged_unverified",
-                              "published_at": f"{day}T21:01:00Z",
-                              "first_available_at": f"{day}T21:02:00Z",
-                              "ingested_at": f"{day}T21:02:00Z",
-                              "observed_at": f"{day}T21:02:00Z"})
+                              "published_at": f"{pub}T13:00:00Z",
+                              "first_available_at": f"{pub}T13:00:01Z",
+                              "ingested_at": f"{pub}T13:00:01.050Z",
+                              "observed_at": f"{pub}T13:00:01Z"})
             identity = {"instrument_id": instrument, "symbol": "TEST", "mic": "XNAS",
-                        "currency": "EUR", "provider": "yahoo", "valid_from": "2020-01-01",
+                        "currency": currency, "provider": "yahoo", "valid_from": "2020-01-01",
                         "valid_to": None}
             return {"instrument_id": instrument, "paper_eligible": False,
                     "point_in_time_verified": False, "instrument_identity": identity,
@@ -115,6 +125,12 @@ class PostgresPaperCycleTests(unittest.TestCase):
         from contextlib import nullcontext
         scenario_policy = {"policy_id": "test-policy", "max_net_debt_age_days": 550,
                            "stop_loss_fraction": 0.1, "scenarios": scenarios}
+        def fx(day, *, as_of):
+            self.assertEqual(as_of.hour, 13)
+            return dict(fx_source="ECB", fx_base="EUR", fx_quote="USD", fx_date=day.isoformat(),
+                        fx_rate="1.25", eur_per_unit="0.8", fx_published_at=f"{day}T15:00:00Z",
+                        fx_observed_at=f"{day}T15:01:00Z")
+
         def run_pipeline(cycle_at, report_override=None):
             return run_daily_paper_pipeline(
                 universe=UNIVERSE, as_of=cycle_at,
@@ -125,28 +141,42 @@ class PostgresPaperCycleTests(unittest.TestCase):
                 account_id=account,
                 connect_factory=lambda _dsn: nullcontext(connection),
                 scan_fn=lambda *args, **kwargs: dict(report_override or report),
-                market_reader=market_reader, fx_reader=None)
-        first = run_pipeline(datetime.fromisoformat("2026-12-03T23:00:00+00:00"))
+                market_reader=market_reader, fx_reader=fx)
+        first = run_pipeline(datetime.fromisoformat("2026-12-03T14:10:00+00:00" if delayed else "2026-12-02T14:10:00+00:00"))
         replay_candidate = {**candidate, "signal_at": "2026-12-01T20:01:00+00:00"}
         replay_report = {**report, "as_of": "2026-12-01T20:01:00+00:00",
                          "candidate_signals": [replay_candidate]}
-        second = run_pipeline(datetime.fromisoformat("2026-12-03T23:00:00+00:00"),
+        second = run_pipeline(datetime.fromisoformat("2026-12-03T14:10:00+00:00" if delayed else "2026-12-02T14:10:00+00:00"),
                               report_override=replay_report)
         first_cycle = first["paper_runner"]["cycle"]
         self.assertEqual(first["paper_runner"]["status"], "COMPLETED")
-        self.assertEqual(first_cycle["pending"][0]["reason"], "FIRST_POST_SIGNAL_SESSION_NOT_YET_PUBLISHED")
+        self.assertEqual(first_cycle["pending"][0]["reason"], "FIRST_POST_SIGNAL_SESSION_NOT_YET_PUBLISHED" if delayed else "NO_POST_SIGNAL_SESSION_AVAILABLE")
         self.assertEqual(first_cycle["fills"], [])
         pending_state = ledger.read_status(account)
         self.assertEqual(pending_state["recent_signals"][0]["status"], "PENDING")
         self.assertEqual(pending_state["trade_count"], 0)
         self.assertEqual(second["paper_runner"]["cycle"]["status"], "DUPLICATE")
         bar_available["enabled"] = True
-        retry = run_pipeline(datetime.fromisoformat("2026-12-04T23:00:00+00:00"))
+        if delayed:
+            retry = run_pipeline(datetime.fromisoformat("2026-12-04T14:10:00+00:00"))
+            self.assertEqual(retry["paper_runner"]["cycle"]["rejected"][0]["reason"],
+                             "FIRST_POST_SIGNAL_SESSION_STALE_NO_BACKFILL")
+            self.assertEqual(ledger.read_status(account)["trade_count"],0)
+            connection.rollback()
+            return
+        ledger.mark_to_market(account_id=account, valuation_date="2026-12-02",
+                              valuation_at="2026-12-02T14:11:00Z", marks=[])
+        retry = run_pipeline(datetime.fromisoformat("2026-12-03T14:10:00+00:00"))
+        self.assertEqual(ledger.read_status(account)["last_valuation"]["date"], "2026-12-03")
+        watch = run_pipeline(datetime.fromisoformat("2026-12-04T14:10:00+00:00"),
+                             report_override={**report, "candidate_signals":[]})
+        self.assertEqual(ledger.read_status(account)["last_valuation"]["date"], "2026-12-04")
+        self.assertEqual(watch["paper_runner"]["cycle"]["pending"][0]["reason"],"EXIT_SIGNAL_AWAITS_NEXT_SESSION")
         self.assertEqual(len(retry["paper_runner"]["cycle"]["fills"]), 1)
         exit_fill = run_daily_paper_cycle(
             {**report, "candidate_signals": []}, ledger=ledger,
-            cycle_at=datetime.fromisoformat("2026-12-05T08:00:00+00:00"),
-            market_reader=market_reader, fx_reader=None, account_id=account,
+            cycle_at=datetime.fromisoformat("2026-12-05T14:10:00+00:00"),
+            market_reader=market_reader, fx_reader=fx, account_id=account,
             paper_simulation_only=True, risk_policy=RISK_POLICY)
         self.assertEqual(exit_fill["fills"][0]["side"], "SELL")
         self.assertEqual(exit_fill["fills"][0]["exit_reason"], "STOP")

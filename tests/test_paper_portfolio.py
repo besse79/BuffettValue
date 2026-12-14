@@ -126,9 +126,9 @@ class PostgresPaperPortfolioTests(unittest.TestCase):
             cur.execute("SELECT count(*) FROM bv_paper_valuation WHERE account_id=%s", (account,))
             self.assertEqual(cur.fetchone()[0], valuations_before)
             cur.execute("SELECT cash FROM bv_paper_account WHERE account_id=%s", (account,))
-            self.assertEqual(str(cur.fetchone()[0]), "500.00")
+            self.assertEqual(str(cur.fetchone()[0]), "500.00000000")
         self.assertEqual(result["status"], "AVAILABLE")
-        self.assertEqual(result["cash_eur"], "500.00")
+        self.assertEqual(result["cash_eur"], "500.00000000")
         self.assertEqual(result["positions"], [])
         self.assertFalse(result["paper_enabled"])
         self.assertFalse(result["paper_eligible"])
@@ -144,8 +144,8 @@ class PostgresPaperPortfolioTests(unittest.TestCase):
         ledger.initialize()
         account = "test-" + str(uuid4())
         instrument = uuid4()
-        self.assertEqual(ledger.ensure_account(account)["cash_eur"], "500.00")
-        self.assertEqual(ledger.ensure_account(account)["cash_eur"], "500.00")
+        self.assertEqual(ledger.ensure_account(account)["cash_eur"], "500.00000000")
+        self.assertEqual(ledger.ensure_account(account)["cash_eur"], "500.00000000")
 
         # Synthetic Company Facts are test-only, source-shaped inputs. No
         # runtime scanner or production account can read this fixture.
@@ -179,20 +179,20 @@ class PostgresPaperPortfolioTests(unittest.TestCase):
         buy_evidence["fundamentals_filed_at"] = strategy["fundamentals_filed_at"]
         with self.assertRaisesRegex(ValueError, "quality-and-DCF"):
             ledger.apply_fill(
-                account_id=account, instrument_id=instrument, side="BUY", quantity=5,
+                account_id=account, instrument_id=instrument, side="BUY", quantity=Decimal("5.123456"),
                 price="10", currency="USD", idempotency_key=account + ":NO-SIGNAL",
                 signal_at=signal_at, executed_at="2026-12-02T16:05:00Z",
                 stop_price="9", evidence=buy_evidence,
             )
         buy = ledger.apply_fill(
-            account_id=account, instrument_id=instrument, side="BUY", quantity=5,
+            account_id=account, instrument_id=instrument, side="BUY", quantity=Decimal("5.123456"),
             price="10", currency="USD", idempotency_key=account + ":BUY",
             signal_at=signal_at, executed_at="2026-12-02T16:05:00Z",
             stop_price="9", evidence=buy_evidence, strategy_evidence=strategy,
         )
         self.assertEqual(buy["status"], "RECORDED")
         duplicate = ledger.apply_fill(
-            account_id=account, instrument_id=instrument, side="BUY", quantity=5,
+            account_id=account, instrument_id=instrument, side="BUY", quantity=Decimal("5.123456"),
             price="10", currency="USD", idempotency_key=account + ":BUY",
             signal_at=signal_at, executed_at="2026-12-02T16:05:00Z",
             stop_price="9", evidence=buy_evidence, strategy_evidence=strategy,
@@ -214,12 +214,17 @@ class PostgresPaperPortfolioTests(unittest.TestCase):
         )
         self.assertEqual(first_mark, second_mark)
         sell_args = dict(
-            account_id=account, instrument_id=instrument, side="SELL", quantity=5,
+            account_id=account, instrument_id=instrument, side="SELL", quantity=Decimal("5.123456"),
             price="8", currency="USD", idempotency_key=account + ":SELL",
             signal_at="2026-12-03T20:00:00Z", executed_at="2026-12-04T21:05:00Z",
             stop_price=None, evidence=evidence("2026-12-04", currency="USD", market_price=8, instrument_id=instrument),
             exit_reason="STOP",
         )
+        part = dict(sell_args, quantity=Decimal("0.123456"), idempotency_key=account+":PART")
+        self.assertEqual(ledger.apply_fill(**part)["status"], "RECORDED")
+        self.assertEqual(ledger.apply_fill(**part)["status"], "DUPLICATE")
+        self.assertEqual(Decimal(ledger.read_status(account)["positions"][0]["quantity"]), 5)
+        sell_args["quantity"] = Decimal("5")
         self.assertEqual(ledger.apply_fill(**sell_args)["status"], "RECORDED")
         self.assertEqual(ledger.apply_fill(**sell_args)["status"], "DUPLICATE")
         with connection.cursor() as cur:
@@ -229,7 +234,7 @@ class PostgresPaperPortfolioTests(unittest.TestCase):
             trades = cur.fetchone()[0]
             cur.execute("SELECT count(*) FROM bv_paper_position WHERE account_id=%s", (account,))
             positions = cur.fetchone()[0]
-        self.assertEqual(trades, 2)
+        self.assertEqual(trades, 3)
         self.assertEqual(positions, 0)
         self.assertLess(cash, Decimal("500"))
 
@@ -246,7 +251,7 @@ class PostgresPaperPortfolioTests(unittest.TestCase):
         def call_fill():
             with psycopg.connect(dsn) as conn:
                 return PostgresPaperLedger(conn).apply_fill(
-                    account_id=account, instrument_id=instrument, side="BUY", quantity=5,
+                    account_id=account, instrument_id=instrument, side="BUY", quantity=Decimal("5.123456"),
                     price="10", currency="EUR", idempotency_key=account + ":BUY",
                     signal_at="2026-12-01T20:00:00Z", executed_at="2026-12-02T16:05:00Z",
                     stop_price="9", evidence=evidence(instrument_id=instrument), strategy_evidence={
@@ -271,3 +276,24 @@ class PostgresPaperPortfolioTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@unittest.skipUnless(os.getenv("BUFFETT_PAPER_TEST_DSN"), "isolated PostgreSQL DSN not configured")
+class PaperPrecisionTests(unittest.TestCase):
+    def test_integer_schema_blocks_cycle_and_migrates_twice(self):
+        import psycopg
+        from pathlib import Path
+        migration = (Path(__file__).resolve().parents[1] / "deploy/sql/paper_precision.sql").read_text()
+        with psycopg.connect(os.environ["BUFFETT_PAPER_TEST_DSN"], autocommit=True) as db:
+            db.execute("SET search_path = pg_temp")
+            for sql in PostgresPaperLedger.DDL:
+                db.execute(sql.replace("CREATE TABLE", "CREATE TEMP TABLE")
+                           .replace("NUMERIC(25,6)", "BIGINT").replace("NUMERIC(24,8)", "NUMERIC(18,2)"))
+            ledger = PostgresPaperLedger(db)
+            ledger.ensure_account("isolated")
+            with self.assertRaisesRegex(ValueError, "precision migration"):
+                ledger.initialize()
+            for _ in range(2):
+                db.execute(migration)
+                ledger.initialize()
+                self.assertEqual(ledger.ensure_account("isolated")["cash_eur"], "500.00000000")
