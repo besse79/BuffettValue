@@ -3,9 +3,9 @@ import {useEffect,useState} from 'react';
 
 const initial={growth:'',discount:'',terminal_growth:'',years:''};
 const labels={
-  growth:'Croissance future hypothétique (ex. 5 %)',
-  discount:'Taux d’actualisation (ex. 10 %)',
-  terminal_growth:'Croissance terminale hypothétique (ex. 2 %)',
+  growth:'Croissance future hypothétique (0,05 pour 5 %)',
+  discount:'Taux d’actualisation (0,10 pour 10 %)',
+  terminal_growth:'Croissance terminale hypothétique (0,02 pour 2 %)',
   years:'Horizon de projection (années)'
 };
 const percent=(value)=>typeof value==='number'&&Number.isFinite(value)
@@ -119,6 +119,25 @@ export default function Page(){
         <article>Marge de sécurité<strong>{result.margin_of_safety==null?'Indisponible':(100*result.margin_of_safety).toFixed(2)+' %'}</strong></article>
         {result.intrinsic_eur!=null&&<article>Valeur intrinsèque<strong>{Number(result.intrinsic_eur).toFixed(2)} €</strong></article>}
       </div>
+      {result.research_sensitivity&&<section aria-labelledby="sensitivity-title">
+        <h3 id="sensitivity-title">Sensibilité sur dix ans</h3>
+        <p>Les trois scénarios de recherche utilisent des hypothèses fixes, indépendantes du formulaire.
+          La marge est calculée sur le même cours. Aucun scénario ne déclenche un ordre.</p>
+        <div className="metrics">
+          {Object.entries({pessimistic:'Pessimiste',central:'Central',optimistic:'Optimiste'}).map(([key,label])=>{
+            const scenario=result.research_sensitivity.results[key];
+            const [growth,discount,terminal]=result.research_sensitivity.assumptions[key];
+            return <article key={key}>{label}
+              <strong>{scenario.intrinsic_per_share.toFixed(2)} USD</strong>
+              <p>Marge de sécurité · {percent(scenario.margin_of_safety)}</p>
+              <p>Croissance {percent(growth)} · actualisation {percent(discount)}
+                · croissance terminale {percent(terminal)}</p>
+            </article>
+          })}
+        </div>
+      </section>}
+      {result.sec_receipt&&<p>Première réception locale de cette version SEC le {result.sec_receipt.observed_at}.
+        Les dates de dépôt ne prouvent pas sa disponibilité locale antérieure.</p>}
       {result.sec&&<p>{result.sec.entity_name} · FCF SEC au {result.sec.fcf.period_end}
         · dépôts {result.sec.fcf.operating_filed}/{result.sec.fcf.capex_filed}
         · accession {result.sec.fcf.accession||'non fourni'}
@@ -143,7 +162,7 @@ export default function Page(){
       {result.fundamental_quality&&<section aria-labelledby="fundamental-quality-title">
         <h3 id="fundamental-quality-title">Qualité des fondamentaux SEC</h3>
         <p>État : {result.fundamental_quality.status} · source : {result.fundamental_quality.source}
-          · cutoff point-in-time : {result.fundamental_quality.as_of}</p>
+          · dépôts retenus jusqu’au {result.fundamental_quality.as_of}</p>
         {result.fundamental_quality.latest?<>
           <p>Période : {result.fundamental_quality.latest.period_start} au {result.fundamental_quality.latest.period_end}
             · déposé le {result.fundamental_quality.latest.filed}
@@ -154,9 +173,17 @@ export default function Page(){
             <article>Marge nette<strong>{percent(result.fundamental_quality.latest.net_margin)}</strong></article>
             <article>Marge FCF<strong>{percent(result.fundamental_quality.latest.fcf_margin)}</strong></article>
             <article>Croissance du revenu<strong>{percent(result.fundamental_quality.latest.revenue_growth)}</strong></article>
+            <article>ROIC<strong>{percent(result.fundamental_quality.latest.roic)}</strong></article>
+            <article>Flux opérationnel sur bénéfice net<strong>{percent(result.fundamental_quality.latest.cash_conversion)}</strong></article>
             <article>ROE<strong>{percent(result.fundamental_quality.latest.roe)}</strong></article>
           </div>
         </>:<p>Ratios non calculés : {result.fundamental_quality.reason||'faits SEC incomplets ou non concordants'}.</p>}
+        {result.fundamental_quality.quarterly&&<p>
+          Trimestre autonome du {result.fundamental_quality.quarterly.period_start} au {result.fundamental_quality.quarterly.period_end}
+          · marge opérationnelle {percent(result.fundamental_quality.quarterly.operating_margin)}
+          · marge nette {percent(result.fundamental_quality.quarterly.net_margin)}
+          · dépôt {result.fundamental_quality.quarterly.accession}
+        </p>}
         <p>Résilience FCF : {result.fundamental_quality.fcf_resilience?.score==null
           ?`non disponible (${result.fundamental_quality.fcf_resilience?.reason||'historique insuffisant'})`
           :`${result.fundamental_quality.fcf_resilience.score}/${result.fundamental_quality.fcf_resilience.max_score}`}

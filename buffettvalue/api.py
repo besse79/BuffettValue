@@ -14,7 +14,9 @@ from .sec import summarize, net_debt as sec_net_debt
 from .fundamentals import fundamental_quality
 from .paper_portfolio import read_status_from_dsn
 from .paper_daily_runner import paper_runner_environment_status
-from .daily_pipeline import runtime_diagnostics
+from .daily_pipeline import runtime_diagnostics, _identity_bound_date
+from .market_calendar import identity_contains
+from .coverage import SCENARIOS, sensitivity
 from .identity import resolve_identity
 
 app = FastAPI(title="BuffettValue", version="1.0.0")
@@ -191,6 +193,19 @@ def sec_market_dcf(body: AutomatedSecMarketDCF):
             raise HTTPException(404, "MKD observation is stale")
         cutoff = min(now.date() - timedelta(days=1), price_day - timedelta(days=1))
 
+        identity = market_doc.get("instrument_identity")
+        if not isinstance(identity, dict) or not identity.get("symbol"):
+            raise ValueError("MKD instrument identity required")
+        start = _identity_bound_date(identity.get("valid_from"))
+        end = _identity_bound_date(identity["valid_to"]) if identity.get("valid_to") else None
+        if not identity_contains(price_day, start, end) or not identity_contains(now.date(), start, end):
+            raise ValueError("MKD quote outside current listing validity")
+        confirmed = identity_lookup(IdentityLookup(ticker=identity["symbol"]))
+        if (confirmed.get("cik") != body.cik or confirmed.get("instrument_id") != str(body.instrument_id)
+                or confirmed.get("currency") != body.currency or quote.get("currency") != body.currency
+                or any(not identity.get(k) or confirmed.get(k) != identity[k]
+                       for k in ("symbol", "mic", "instrument_id", "currency"))):
+            raise HTTPException(409, "SEC and MKD identity mismatch")
         cache_dir = os.getenv(
             "SEC_CACHE_DIR",
             str(Path.home() / ".cache" / "buffettvalue" / "sec"),
@@ -250,6 +265,14 @@ def sec_market_dcf(body: AutomatedSecMarketDCF):
             "published_at": quote.get("published_at"),
             "first_available_at": quote.get("first_available_at"),
             "observed_at": quote["observed_at"],
+            "identity": confirmed,
+            "research_sensitivity": {
+                "years": 10, "assumptions": SCENARIOS,
+                "results": sensitivity(annual["free_cash_flow_usd"], debt["value_usd"],
+                                       shares["value"], price_usd),
+                "paper_eligible": False,
+            },
+            "sec_receipt": document.get("local_sec_receipt"),
             "fundamentals_source": "SEC_COMPANYFACTS",
             "fundamentals_as_of": cutoff.isoformat(),
             "sec": {

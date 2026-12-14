@@ -323,6 +323,7 @@ def run_daily_scan(universe, *, as_of, sec_user_agent, cache_dir,
             document, cache_file = sec_fetcher(cik, user_agent, cache_dir)
             if document.get("cik") != cik:
                 raise ValueError("SEC_CIK_MISMATCH")
+            row["sec_receipt"] = document.get("local_sec_receipt")
             profile = fundamental_quality(document, cutoff)
             resilience = profile.get("fcf_resilience", {})
             score = resilience.get("score") if isinstance(resilience, dict) else None

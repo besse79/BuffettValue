@@ -6,7 +6,10 @@ import sys
 from pathlib import Path
 from urllib.request import Request, urlopen
 from .sec import summarize
-from datetime import date
+from datetime import date, datetime, timezone
+from hashlib import sha256
+from tempfile import NamedTemporaryFile
+import gzip
 
 SEC_URL = "https://data.sec.gov/api/xbrl/companyfacts/CIK{cik:010d}.json"
 SEC_TICKERS_URL = "https://www.sec.gov/files/company_tickers_exchange.json"
@@ -19,6 +22,41 @@ def validate_user_agent(user_agent):
     if not normalized or "@" not in normalized or len(normalized) < 12:
         raise ValueError("SEC_USER_AGENT must contain an application name and contact email")
     return normalized
+
+
+def _archive(cache_dir, cik, payload):
+    """Publish a complete immutable version, retaining the first local receipt."""
+    digest = sha256(payload).hexdigest()
+    directory = cache_dir / "versions" / f"CIK{cik:010d}"
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    target = directory / (digest + ".gz")
+    if not target.exists():
+        receipt = {"cik": cik, "sha256": digest, "source": SEC_URL.format(cik=cik),
+                   "observed_at": datetime.now(timezone.utc).isoformat()}
+        temp = None
+        try:
+            with NamedTemporaryFile(dir=directory, delete=False) as handle:
+                temp = Path(handle.name)
+                raw = json.dumps(receipt, sort_keys=True).encode() + b"\n" + payload
+                handle.write(gzip.compress(raw, compresslevel=2, mtime=0))
+                handle.flush()
+                os.fsync(handle.fileno())
+            try:
+                os.link(temp, target)
+            except FileExistsError:
+                pass  # Another reader published the same payload.
+        finally:
+            if temp is not None:
+                temp.unlink(missing_ok=True)
+    with gzip.open(target, "rb") as archived:
+        meta = json.loads(archived.readline(2048))
+        body = archived.read(20_000_001)
+    seen = datetime.fromisoformat(meta["observed_at"])
+    if (meta["sha256"] != digest or sha256(body).hexdigest() != digest
+            or meta["cik"] != cik or meta["source"] != SEC_URL.format(cik=cik)
+            or seen.utcoffset() is None or seen > datetime.now(timezone.utc)):
+        raise ValueError("SEC version integrity failure")
+    return meta
 
 
 def fetch_companyfacts(cik, user_agent, cache_dir, opener=urlopen):
@@ -39,7 +77,6 @@ def fetch_companyfacts(cik, user_agent, cache_dir, opener=urlopen):
         raise ValueError("SEC response CIK mismatch")
     if not isinstance(document.get("facts"), dict):
         raise ValueError("SEC response missing facts")
-    from tempfile import NamedTemporaryFile
     temporary = None
     try:
         with NamedTemporaryFile(dir=cache_dir, prefix=target.name + ".", suffix=".tmp", delete=False) as handle:
@@ -49,6 +86,7 @@ def fetch_companyfacts(cik, user_agent, cache_dir, opener=urlopen):
     finally:
         if temporary is not None:
             temporary.unlink(missing_ok=True)
+    document["local_sec_receipt"] = _archive(cache_dir, cik, payload)
     return document, target
 
 

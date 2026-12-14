@@ -65,3 +65,22 @@ class DownloadTests(unittest.TestCase):
                     fetch_companyfacts(123, "Research contact@example.org", temp,
                                        lambda req, timeout: Response(b'{"cik":123,"facts":{}}'))
             self.assertEqual(list(Path(temp).iterdir()), [])
+
+    def test_receipt_is_durable_across_revisions_and_concurrent_readers(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from hashlib import sha256
+        with tempfile.TemporaryDirectory() as temp:
+            def read(version):
+                payload = json.dumps(dict(cik=123, facts={}, revision=version)).encode()
+                result, path = fetch_companyfacts(123, "Research contact@example.org", temp,
+                                                  lambda req, timeout: Response(payload))
+                receipt = result["local_sec_receipt"]
+                self.assertEqual(receipt["sha256"], sha256(payload).hexdigest())
+                return receipt
+            with ThreadPoolExecutor(max_workers=3) as pool:
+                observed = list(pool.map(read, [1, 1, 1]))
+            self.assertEqual(observed, [observed[0]]*3)
+            self.assertNotEqual(read(2)["sha256"], observed[0]["sha256"])
+            self.assertEqual(observed[0], read(1))
+            self.assertEqual(len(list(Path(temp).glob("versions/CIK0000000123/*.gz"))), 2)
+            self.assertNotIn("local_sec_receipt", json.loads((Path(temp)/"CIK0000000123.json").read_bytes()))
