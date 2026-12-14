@@ -307,6 +307,6 @@ def issuer_coverage():
     if report_dir:
         try:
             return diagnostics(report_dir)
-        except (OSError, ValueError, KeyError, TypeError, AttributeError, OverflowError, RecursionError):
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, ArithmeticError, RecursionError):
             pass
     raise HTTPException(503, "Research coverage unavailable or inconsistent")

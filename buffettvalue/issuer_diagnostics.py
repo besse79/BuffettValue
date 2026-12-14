@@ -69,6 +69,59 @@ def _status(row):
     return "VALUED"
 
 
+def _matrix(row, as_of):
+    """Only expose coverage, reason codes and dates. Amounts stay in the archive."""
+    from .research_matrix import ANNUAL, QUARTER, REASONS as MATRIX_REASONS
+
+    matrix = row["matrix"]
+    _check(matrix["paper_eligible"] is False and matrix["signal_generated"] is False)
+    public = {}
+    for scope, keys in (("annual", ANNUAL), ("quarter", QUARTER)):
+        group = matrix[scope]
+        status, values = group["status"], group["values"]
+        _check(set(status) == set(keys) and set(status.values()) <= MATRIX_REASONS
+               and set(values) == {k for k in keys if status[k] == "AVAILABLE"})
+        _check(all(type(x) in (float, int) and isfinite(x) for x in values.values()))
+        end = group["period_end"]
+        if end is not None:
+            _check(date.fromisoformat(end) < as_of and date.fromisoformat(end).isoformat() == end)
+        if values:
+            start = date.fromisoformat(group["period_start"])
+            finish = date.fromisoformat(end)
+            duration = (finish-start).days
+            _check(330 <= duration <= 380 if scope == "annual" else 75 <= duration <= 105)
+            _check(finish <= date.fromisoformat(group["filed"]) < as_of
+                   and re.fullmatch("[0-9]{10}-[0-9]{2}-[0-9]{6}", group["accession"]))
+        public[scope] = dict(period_end=end, status=status)
+    return public
+
+
+def _bounded(row):
+    from .valuation import MIN_MARGIN_OF_SAFETY
+    from .coverage import SCENARIOS
+    evidence = row.get("debt_diagnostic")
+    if evidence is None:
+        return None
+    _check(evidence["paper_eligible"] is False and evidence["signal_generated"] is False
+           and evidence["point_valuation"] is False)
+    if evidence["status"] == "EXCLUDED":
+        _check("sensitivity" not in evidence)
+        return None
+    _check(evidence["status"] == "BOUNDED_RESEARCH_ONLY" and not row["scenarios"]
+           and row["blockers"] == ["DEBT_UNMODELED_DEBT_COMPONENT"]
+           and set(evidence["sensitivity"]) == set(SCENARIOS))
+    ceiling = {}
+    price = row["quote"]["close"]
+    _check(type(price) in (int, float) and isfinite(price) and price > 0)
+    for scenario, interval in evidence["sensitivity"].items():
+        low, high = interval["intrinsic_floor_usd"], interval["intrinsic_ceiling_usd"]
+        _check(all(type(x) in (int, float) and isfinite(x) for x in (low, high)) and low <= high)
+        below = high * (1-MIN_MARGIN_OF_SAFETY) < price
+        _check(interval["below_required_margin_even_at_ceiling"] is below)
+        ceiling[scenario] = below
+    return ceiling
+
+
 def diagnostics(report_dir):
     directory = Path(report_dir) / "research-coverage"
     _check(not directory.is_symlink())
@@ -79,6 +132,7 @@ def diagnostics(report_dir):
     study = _load(directory, manifest["study"], "ACCEPTANCE_ONLY", session)
     strict = _load(directory, manifest["strict"], "LOCAL_RECEIPT_REQUIRED", session)
     _check(study.keys() == strict.keys())
+    has_matrix = any("matrix" in row for row in study.values())
     output = []
     for cik, row in study.items():
         local = strict[cik]
@@ -101,13 +155,34 @@ def diagnostics(report_dir):
         for value in (latest.get(key) for key in RATIOS):
             _check(value is None or (type(value) in (float, int) and isfinite(value)))
         missing = [key for key in RATIOS if latest.get(key) is None]
+        matrix = _matrix(row, as_of) if has_matrix else None
+        if matrix:
+            missing = [k for k in RATIOS if matrix["annual"]["status"][k] != "AVAILABLE"]
         if row.get("quality") is None:
             missing.append("fcf_resilience")
         output.append(dict(cik=cik, symbols=row["symbols"], status=status, missing=missing,
+                           matrix=matrix, debt_ceiling_below_margin=_bounded(row),
                            blockers=row["blockers"], receipt_blockers=local["blockers"],
                            receipt_status=local_status, observed=received.astimezone(timezone.utc).isoformat()))
     output.sort(key=lambda row: row["symbols"][0])
+    counts = None
+    if has_matrix:
+        counts = {scope: {key: sum(item["matrix"][scope]["status"][key] == "AVAILABLE"
+                                   for item in output) for key in output[0]["matrix"][scope]["status"]}
+                  for scope in ("annual", "quarter")}
+    backtest = None
+    if "windows" in manifest:
+        from .research_windows import research_windows
+        digest = manifest["windows"]
+        _check(re.fullmatch("[a-f0-9]{64}", digest))
+        raw = _read(directory / (digest + ".json"), 2_000_000)
+        _check(sha256(raw).hexdigest() == digest)
+        backtest = research_windows(json.loads(raw), as_of,
+                                    sum(x["status"] != "EXCLUDED" for x in output))
     return dict(session=session, status="ARCHIVED_RESEARCH", paper_eligible=False,
+                backtest=backtest,
+                indicator_counts=counts,
+                sensitivity_count=sum(item["debt_ceiling_below_margin"] is not None for item in output),
                 signal_generated=False, issuer_count=len(output),
                 standard_count=sum(x["status"] == "VALUED" for x in output),
                 reviewed_count=sum(x["status"] == "REVIEWED" for x in output),
