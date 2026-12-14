@@ -880,3 +880,21 @@ suivie des octets reçus de la SEC. Le premier enregistrement complet est conser
 si plusieurs requêtes concurrentes ont reçu la même version. Le condensat est vérifié à
 chaque lecture. Le champ `observed_at` horodate la réception locale de la version et ne
 sert jamais à reconstituer une date de disponibilité historique antérieure.
+
+### Revue complémentaire de dette du 14 décembre 2026
+
+Le second jeu d’empreintes des deux manifestes conserve les dossiers précédents et ajoute
+cinq rapprochements. Chaque règle ci-dessous exige son numéro de dépôt et l’intégrité
+du document primaire. Les montants sont en millions de dollars.
+
+| Dépôt SEC | Lecture du bilan et de la note de dette | Dette nette |
+|---|---|---:|
+| [ICE](https://www.sec.gov/Archives/edgar/data/1571949/000157194926000015/ice-20260930.htm) | Le même sous-total de 2 959 apparaît dans deux rubriques. 2 959 + 20 345 − 936 | 22 368 |
+| [LITE](https://www.sec.gov/Archives/edgar/data/1633978/000162828026069615/lite-20260926.htm) | Les 1 360,3 incluent déjà 1 308,8 de convertibles et 51,5 de prêts. 1 360,3 + 39,3 − 1 272,2 | 127,4 |
+| [TRMB](https://www.sec.gov/Archives/edgar/data/864749/000086474926000121/trmb-20261002.htm) | La note soustrait la dette à court terme du total. 90,2 + 1 443,3 − 214,5 | 1 319 |
+| [VRSK](https://www.sec.gov/Archives/edgar/data/1442145/000143774926035083/vrsk20260820_10q.htm) | Les 18 et 20,8 de locations financières figurent déjà dans les deux sous-totaux. 267,5 + 4 227,8 − 556,8 | 3 938,5 |
+| [COO](https://www.sec.gov/Archives/edgar/data/711404/000162828026078440/coo-20261031.htm) | Les locations de 0,5 et 1,4 complètent les soldes de 600,9 et 2 158,3. 601,4 + 2 159,7 − 118,3 | 2 642,8 |
+
+Le bilan combiné, les composantes, la trésorerie et les numéros de dépôt restent liés
+à la même version de Company Facts. La consultation de cette revue hors ligne conserve
+le rejet initial de la dette par les règles courantes. Seul le calcul de recherche est enrichi.
