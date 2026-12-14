@@ -1,0 +1,115 @@
+"""Read-only projection of paired SEC coverage reports. No raw filings leave this module."""
+from datetime import date, datetime, timezone
+from hashlib import sha256
+import json
+from math import isfinite
+from pathlib import Path
+import re
+
+RATIOS = ("operating_margin", "net_margin", "fcf_margin", "roe", "roic",
+          "revenue_growth", "cash_conversion")
+REASONS = {
+    "FCF_MISSING", "FCF_UNRESOLVED", "FCF_STALE", "FCF_PROVENANCE",
+    "SHARES_MISSING", "SHARES_UNRESOLVED", "SHARES_STALE", "SHARES_PROVENANCE",
+    "DEBT_MISSING", "DEBT_UNRESOLVED", "DEBT_STALE", "DEBT_PROVENANCE",
+    "DEBT_AGGREGATE_MISMATCH", "DEBT_UNMODELED_DEBT_COMPONENT",
+    "NO_VERIFIED_QUOTE", "IDENTITY_CURRENCY_OR_SPLIT",
+    "QUOTE_NOT_OBSERVED", "IDENTITY_NOT_DATED", "SEC_NOT_OBSERVED",
+}
+
+
+def _check(condition):
+    if not condition:
+        raise ValueError("invalid research evidence")
+
+
+def _read(path, limit):
+    _check(not path.is_symlink() and path.is_file())
+    with path.open("rb") as stream:
+        raw = stream.read(limit + 1)
+    _check(len(raw) <= limit)
+    return raw
+
+
+def _load(directory, digest, policy, session):
+    _check(isinstance(digest, str) and re.fullmatch("[a-f0-9]{64}", digest))
+    data = _read(directory / (digest + ".json"), 16_000_000)
+    _check(sha256(data).hexdigest() == digest)
+    report = json.loads(data)
+    _check(report["policy"] == policy and report["session"] == session
+           and report["schema"] == 1 and report["paper_eligible"] is False
+           and report["signal_generated"] is False and 0 < len(report["issuers"]) <= 5000)
+    rows = {}
+    for row in report["issuers"]:
+        cik = row["cik"]
+        _check(type(cik) is int and 0 < cik < 10**10 and cik not in rows
+               and row["paper_eligible"] is False and isinstance(row["blockers"], list)
+               and set(row["blockers"]) <= REASONS)
+        symbols = row["symbols"]
+        _check(isinstance(symbols, list) and 0 < len(symbols) <= 32
+               and all(re.fullmatch(r"[A-Z0-9.-]{1,24}", s) for s in symbols))
+        _check(re.fullmatch("[a-f0-9]{64}", row["companyfacts_sha256"]))
+        rows[cik] = row
+    return rows
+
+
+def _status(row):
+    scenarios = row["scenarios"]
+    if not scenarios:
+        _check(row["blockers"])
+        return "EXCLUDED"
+    _check(set(scenarios) == {"central", "optimistic", "pessimistic"})
+    for result in scenarios.values():
+        value = result["intrinsic_per_share"]
+        _check(type(value) in (float, int) and isfinite(value))
+    if "debt_review" in row:
+        _check(row["blockers"] in (["DEBT_UNRESOLVED"], ["DEBT_UNMODELED_DEBT_COMPONENT"]))
+        return "REVIEWED"
+    _check(not row["blockers"])
+    return "VALUED"
+
+
+def diagnostics(report_dir):
+    directory = Path(report_dir) / "research-coverage"
+    _check(not directory.is_symlink())
+    manifest = json.loads(_read(directory / "manifest.json", 2048))
+    session = manifest["session"]
+    as_of = date.fromisoformat(session)
+    _check(as_of.isoformat() == session and as_of <= datetime.now(timezone.utc).date())
+    study = _load(directory, manifest["study"], "ACCEPTANCE_ONLY", session)
+    strict = _load(directory, manifest["strict"], "LOCAL_RECEIPT_REQUIRED", session)
+    _check(study.keys() == strict.keys())
+    output = []
+    for cik, row in study.items():
+        local = strict[cik]
+        _check(all(row[k] == local[k] for k in ("symbols", "companyfacts_sha256", "observed")))
+        received = datetime.fromisoformat(row["observed"])
+        _check(received.utcoffset() is not None and received <= datetime.now(timezone.utc))
+        status = _status(row)
+        local_status = _status(local)
+        if local_status != "EXCLUDED":
+            _check(received.astimezone(timezone.utc).date() < as_of
+                   and status == local_status and row["scenarios"] == local["scenarios"])
+            quote = local["quote"]
+            closing = datetime.fromisoformat(quote["close_time"])
+            seen = datetime.fromisoformat(quote["observed"])
+            _check(closing.utcoffset() is not None and seen.utcoffset() is not None
+                   and closing.astimezone(timezone.utc).date() == as_of
+                   and seen.astimezone(timezone.utc).date() == as_of and closing <= seen
+                   and quote == row["quote"] and quote["date"] == session)
+        latest = row.get("latest") or {}
+        for value in (latest.get(key) for key in RATIOS):
+            _check(value is None or (type(value) in (float, int) and isfinite(value)))
+        missing = [key for key in RATIOS if latest.get(key) is None]
+        if row.get("quality") is None:
+            missing.append("fcf_resilience")
+        output.append(dict(cik=cik, symbols=row["symbols"], status=status, missing=missing,
+                           blockers=row["blockers"], receipt_blockers=local["blockers"],
+                           receipt_status=local_status, observed=received.astimezone(timezone.utc).isoformat()))
+    output.sort(key=lambda row: row["symbols"][0])
+    return dict(session=session, status="ARCHIVED_RESEARCH", paper_eligible=False,
+                signal_generated=False, issuer_count=len(output),
+                standard_count=sum(x["status"] == "VALUED" for x in output),
+                reviewed_count=sum(x["status"] == "REVIEWED" for x in output),
+                receipt_count=sum(x["receipt_status"] != "EXCLUDED" for x in output),
+                issuers=output)

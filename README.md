@@ -898,3 +898,22 @@ du document primaire. Les montants sont en millions de dollars.
 Le bilan combiné, les composantes, la trésorerie et les numéros de dépôt restent liés
 à la même version de Company Facts. La consultation de cette revue hors ligne conserve
 le rejet initial de la dette par les règles courantes. Seul le calcul de recherche est enrichi.
+
+### Diagnostic local par émetteur
+
+La rubrique **Couverture par émetteur** lit `GET /v1/research/coverage`. Elle distingue les DCF
+standards, les calculs complémentaires après revue et les dossiers dont les données sont
+reçues à temps. La séance de référence est affichée séparément de la date de réception SEC.
+Un indicateur nul reste calculable. Les documents, identifiants techniques, cours et montants
+ne sont jamais transmis dans cette vue. Cette route ne calcule aucun signal.
+
+Pour publier une archive locale, exécuter `buffettvalue.coverage` deux fois pour la même
+séance, les mêmes émetteurs et les mêmes versions SEC. Conserver les sorties JSON privées
+dans `$BUFFETTVALUE_REPORT_DIR/research-coverage` avec pour nom le SHA-256 minuscule du
+contenu suivi de `.json`. Après avoir écrit les deux fichiers, remplacer atomiquement le
+fichier `manifest.json`. Ce document porte trois champs, `session` au format AAAA-MM-JJ,
+`study` pour l’empreinte de la sortie avec `--acceptance-only` et `strict` pour celle sans
+cette option. L’absence de fichiers, une empreinte erronée ou deux univers différents
+entraînent une réponse 503. Le dossier de publication reste accessible au seul exploitant.
+La présence des empreintes garantit la cohérence des fichiers avec le manifeste local.
+Elle ne démontre ni l’indépendance des sources ni la validité historique de la composition.

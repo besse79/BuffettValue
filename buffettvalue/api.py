@@ -297,3 +297,16 @@ def sec_market_dcf(body: AutomatedSecMarketDCF):
 @app.post("/v1/dcf/sec")
 def sec_dcf(_body: dict):
     raise HTTPException(422, "Un fichier SEC local et un prix manuel ne suffisent pas; utilisez le chemin SEC + MKD avec provenance")
+
+
+@app.get("/v1/research/coverage")
+def issuer_coverage():
+    """Archived issuer coverage with no raw documents or financial values."""
+    from .issuer_diagnostics import diagnostics
+    report_dir = os.getenv("BUFFETTVALUE_REPORT_DIR")
+    if report_dir:
+        try:
+            return diagnostics(report_dir)
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, OverflowError, RecursionError):
+            pass
+    raise HTTPException(503, "Research coverage unavailable or inconsistent")
