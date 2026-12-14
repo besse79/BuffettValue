@@ -221,6 +221,7 @@ def fundamental_quality(document, as_of):
         "status": "AVAILABLE" if latest else "UNRESOLVED",
         "as_of": cutoff.isoformat(), "source": "SEC_COMPANYFACTS",
         "annual": annual[-5:], "latest": latest,
+        "quarterly": quarterly_margins(document, cutoff),
         "newest_input_period_end": newest_input_period.isoformat() if newest_input_period else None,
         "fcf_resilience": score,
         "paper_eligible": False, "signal_generated": False,

@@ -11,7 +11,7 @@ from pathlib import Path
 from uuid import UUID
 
 from .debt_review import load_reviews, reviewed_amount
-from .fundamentals import fundamental_quality, quarterly_margins
+from .fundamentals import fundamental_quality
 from .sec import net_debt, summarize
 from .valuation import dcf
 
@@ -102,7 +102,7 @@ def assess(issuer, quote, session, *, acceptance_only=False, reviews=None):
     shares = facts["shares"]
     fcf = facts["annual_fcf"][-1] if facts["annual_fcf"] else None
     result.update(quality=quality["fcf_resilience"].get("score"), latest=quality["latest"],
-                  quarter=quarterly_margins(document, cutoff), debt=debt, shares=shares, fcf=fcf)
+                  quarter=quality["quarterly"], debt=debt, shares=shares, fcf=fcf)
     for name, status, item, end, limit in (
         ("FCF", facts["latest_fcf_status"], fcf, "period_end", 550),
         ("SHARES", facts["shares_status"], shares, "end", 550),

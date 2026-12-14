@@ -866,3 +866,17 @@ Sharpe emploie la volatilité d’échantillon des rendements journaliers et le 
 quadratique de leur partie négative. Les deux utilisent un objectif nul et 252 séances par
 an. La durée et le taux de réussite portent sur les positions clôturées. Les ratios avec
 dénominateur nul sont absents. L’annualisation du rendement exige au moins 365 jours.
+
+### Provenance des calculs de recherche
+
+Avant chaque calcul SEC et MKD, l’API confirme de nouveau l’association du symbole,
+du CIK, du MIC, de la devise et de l’UUID. La période de validité doit couvrir le cours et
+la date du contrôle. La sensibilité à dix ans est indépendante des hypothèses saisies.
+Elle n’entre jamais dans le calcul d’admission du cycle quotidien.
+
+Le dossier privé du cache SEC conserve le dernier document brut et des archives
+`versions/CIK.../<sha256>.gz`. Chaque archive contient une ligne JSON de métadonnées
+suivie des octets reçus de la SEC. Le premier enregistrement complet est conservé même
+si plusieurs requêtes concurrentes ont reçu la même version. Le condensat est vérifié à
+chaque lecture. Le champ `observed_at` horodate la réception locale de la version et ne
+sert jamais à reconstituer une date de disponibilité historique antérieure.
