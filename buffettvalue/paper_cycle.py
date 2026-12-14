@@ -419,7 +419,7 @@ def run_daily_paper_cycle(report, *, ledger: PostgresPaperLedger, cycle_at,
                     FROM bv_paper_position WHERE account_id=%s""", (account_id,))
                 invested, open_positions = cur.fetchone()
                 equity = cash + Decimal(invested)
-            quantity = size_long_position(
+            quantity = size_long_position(fractional=True,
                 cash_eur=cash, equity_eur=equity, price=price,
                 eur_per_unit=evidence["eur_per_unit"], stop_price=stop_price,
                 open_positions=int(open_positions),
@@ -454,7 +454,7 @@ def run_daily_paper_cycle(report, *, ledger: PostgresPaperLedger, cycle_at,
                               price=quote["close"], eur_per_unit=evidence["eur_per_unit"], evidence=evidence))
             _set_signal_status(connection, account_id, signal_key, "EXECUTED", None)
             result["fills"].append({"signal_key": signal_key, "side": "BUY",
-                                   "quantity": quantity, "execution_date": quote["date"],
+                                   "quantity": str(quantity), "execution_date": quote["date"],
                                    "fill": fill, "warning": PAPER_WARNING})
 
         if marks and not position_blocked:
@@ -565,7 +565,7 @@ def _monitor_positions(marks, connection, ledger, *, account_id, cycle_at,
                         signal_at=trigger_at.isoformat(), signal_market_date=trigger_day.isoformat())
                     fill = ledger.apply_fill(
                         account_id=account_id, instrument_id=instrument, side="SELL",
-                        quantity=int(quantity), price=fill_quote["close"], currency=currency,
+                        quantity=quantity, price=fill_quote["close"], currency=currency,
                         idempotency_key=f"{account_id}:SELL:{instrument}:{exit_signal['exit_reason']}:{trigger_day.isoformat()}",
                         signal_at=trigger_at.isoformat(), executed_at=execution_at.isoformat(),
                         stop_price=None, evidence=evidence, exit_reason=exit_signal["exit_reason"])
@@ -576,7 +576,7 @@ def _monitor_positions(marks, connection, ledger, *, account_id, cycle_at,
                                                "reason": "PAPER_EXIT_EVIDENCE_INVALID:" + str(exc)})
                     continue
                 result["fills"].append({"instrument_id": str(instrument), "side": "SELL",
-                                       "quantity": int(quantity), "exit_reason": exit_signal["exit_reason"],
+                                       "quantity": str(quantity), "exit_reason": exit_signal["exit_reason"],
                                        "execution_date": fill_quote["date"], "fill": fill,
                                        "warning": PAPER_WARNING})
                 continue
@@ -628,7 +628,7 @@ def _monitor_positions(marks, connection, ledger, *, account_id, cycle_at,
                     signal_market_date=trigger_day.isoformat())
                 fill = ledger.apply_fill(
                     account_id=account_id, instrument_id=instrument, side="SELL",
-                    quantity=int(quantity), price=fill_quote["close"], currency=currency,
+                    quantity=quantity, price=fill_quote["close"], currency=currency,
                     idempotency_key=(f"{account_id}:SELL:{instrument}:{exit_reason}:"
                                      f"{trigger_day.isoformat()}"),
                     signal_at=trigger_at.isoformat(), executed_at=execution_at.isoformat(),
@@ -639,7 +639,7 @@ def _monitor_positions(marks, connection, ledger, *, account_id, cycle_at,
                                            "reason": "PAPER_EXIT_EVIDENCE_INVALID:" + str(exc)})
                 continue
             result["fills"].append({"instrument_id": str(instrument), "side": "SELL",
-                                   "quantity": int(quantity), "exit_reason": exit_reason,
+                                   "quantity": str(quantity), "exit_reason": exit_reason,
                                    "execution_date": fill_quote["date"], "fill": fill,
                                    "warning": PAPER_WARNING})
             continue
