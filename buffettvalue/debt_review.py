@@ -89,7 +89,8 @@ def _net_debt(components, accession=None):
     return totals[0] - values["CashAndCashEquivalentsAtCarryingValue"]
 
 
-def load_reviews(directory):
+def load_reviews(directory, *, statement_notes=False):
+    from .statement_notes import NOTES, reconcile
     manifest = directory / "sources.json"
     updated = sha256(manifest.read_bytes()).hexdigest() == UPDATED_SOURCES_SHA
     sources = _verified(manifest, UPDATED_SOURCES_SHA if updated else SOURCES_SHA)
@@ -97,7 +98,8 @@ def load_reviews(directory):
     result = {}
     for symbol, row in reviews.items():
         review = row["review"]
-        if review.get("net_debt_usd") is None:
+        note = statement_notes and updated and review.get("accession") in NOTES
+        if not note and review.get("net_debt_usd") is None:
             continue
         source = sources[symbol]
         filename = sha256(source["url"].encode()).hexdigest() + ".html.gz"
@@ -105,17 +107,21 @@ def load_reviews(directory):
         accession = review["accession"]
         if PRESENTATIONS.get(accession, symbol) != symbol:
             raise ValueError("reviewed symbol mismatch")
-        amount = _net_debt(review["gross_evidence"], accession)
         if (source["cik"] != row["cik"] or source["accession"] != review["accession"]
-                or source["report"] != review["end"] or sha256(statement).hexdigest() != source["sha"]
-                or amount != Decimal(review["net_debt_usd"])):
+                or source["report"] != review["end"] or sha256(statement).hexdigest() != source["sha"]):
             raise ValueError("unverified filing")
-        result[symbol] = dict(row, source=source)
+        if note:
+            review = reconcile(symbol, source, review, statement)
+        elif _net_debt(review["gross_evidence"], accession) != Decimal(review["net_debt_usd"]):
+            raise ValueError("unverified amount")
+        result[symbol] = dict(row, source=source, review=review)
     return result
 
 
 def reviewed_amount(review, issuer, result, session, acceptance_only):
     evidence, source = review["review"], review["source"]
+    if evidence.get("note_context") and not acceptance_only:
+        return None
     accepted = datetime.fromisoformat(source["accepted"]).astimezone(timezone.utc)
     observed = datetime.fromisoformat(evidence["local_available"]).astimezone(timezone.utc)
     filing = issuer["timeline"].get(evidence["accession"])

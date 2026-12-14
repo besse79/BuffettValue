@@ -130,7 +130,7 @@ def assess(issuer, quote, session, *, acceptance_only=False, reviews=None):
     return result
 
 
-def report(index, quotes, session, acceptance_only=False, reviews=None, debt_facts=None):
+def report(index, quotes, session, acceptance_only=False, reviews=None, debt_facts=None, matrix_facts=None):
     metadata = json.loads(index.read_bytes())
     rows, counts = [], Counter()
     for cik, (key, digest) in metadata["chunks"].items():
@@ -149,6 +149,11 @@ def report(index, quotes, session, acceptance_only=False, reviews=None, debt_fac
             if review:
                 row["debt_diagnostic"] = review
                 counts["DIAGNOSTIC_" + review.get("reason", review["status"])] += 1
+        if matrix_facts is not None:
+            if not acceptance_only:
+                raise ValueError("matrix requires explicit exploratory mode")
+            from .research_matrix import matrix
+            row["matrix"] = matrix(matrix_facts, issuer, row, session)
         rows.append(row)
         counts.update(row["blockers"] or ["VALUED"])
         if "debt_review" in row:
@@ -166,8 +171,13 @@ if __name__ == "__main__":
     parser.add_argument("--acceptance-only", action="store_true")
     parser.add_argument("--reviews", type=Path)
     parser.add_argument("--debt-facts", type=Path)
+    parser.add_argument("--matrix-facts", type=Path)
+    parser.add_argument("--statement-notes", action="store_true")
     args = parser.parse_args()
+    if args.statement_notes and not (args.reviews and args.acceptance_only):
+        parser.error("--statement-notes requires --reviews and --acceptance-only")
+    reviews = load_reviews(args.reviews, statement_notes=args.statement_notes) if args.reviews else None
     print(json.dumps(report(args.index, json.loads(args.quotes.read_bytes()), args.session,
-                            args.acceptance_only, load_reviews(args.reviews) if args.reviews else None,
-                            args.debt_facts),
+                            args.acceptance_only, reviews,
+                            args.debt_facts, args.matrix_facts),
                      allow_nan=False, sort_keys=True))
