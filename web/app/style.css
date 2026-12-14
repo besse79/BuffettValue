@@ -2,3 +2,10 @@
 .coverage h3,.coverage p{margin:8px 0}
 .coverage p strong{display:inline;font-size:inherit}
 .coverage label,.coverage input,.coverage select{min-width:0;max-width:100%}
+.coverage details{margin:12px 0;padding:12px;border:1px solid #d5e0e9;border-radius:6px;min-width:0}
+.coverage summary{color:#173c60;cursor:pointer;font-weight:600;overflow-wrap:anywhere}
+.coverage .research-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(190px,100%),1fr));gap:10px}
+.research-grid div{background:white;border-left:3px solid #447995;padding:8px;overflow-wrap:anywhere}
+.research-grid dt{color:#41526a;font-size:.92em}
+.research-grid dd{margin:4px 0 0;font-weight:600}
+.coverage .fields,.coverage .metrics{grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr))}

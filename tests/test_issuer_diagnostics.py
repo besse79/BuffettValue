@@ -83,3 +83,43 @@ class DiagnosticsTests(TestCase):
             self.publish()
             self.assertEqual(self.client.get(self.path).status_code, 503)
             self.strict[key] = before
+
+    def test_matrix_only_publishes_statuses_and_period_end(self):
+        from buffettvalue.research_matrix import ANNUAL, QUARTER
+        annual = dict(status={k: "MISSING_FACT" for k in ANNUAL}, values={"roe": .18237},
+                      period_start="2023-01-01", period_end="2023-12-31", filed="2024-01-22",
+                      accession="0000000123-24-000001")
+        annual["status"]["roe"] = "AVAILABLE"
+        quarter = dict(status={k: "NO_PERIOD" for k in QUARTER}, values={}, period_end=None)
+        self.study["matrix"] = dict(annual=annual, quarter=quarter, paper_eligible=False,
+                                    signal_generated=False)
+        self.publish()
+        response = self.client.get(self.path)
+        self.assertEqual(response.status_code, 200)
+        self.assertNotIn("0.18237", response.text)
+        self.assertNotIn(annual["accession"], response.text)
+        self.assertEqual(response.json()["indicator_counts"]["annual"]["roe"], 1)
+        self.assertIn("net_margin", response.json()["issuers"][0]["missing"])
+        annual["status"]["roe"] = "CONFLICT"
+        self.publish()
+        self.assertEqual(self.client.get(self.path).status_code, 503)
+
+    def test_debt_sensitivity_cannot_coexist_with_point_estimate(self):
+        sample = dict(intrinsic_floor_usd=1, intrinsic_ceiling_usd=9,
+                      below_required_margin_even_at_ceiling=True)
+        self.study.update(quote={"close": 10}, blockers=["DEBT_UNMODELED_DEBT_COMPONENT"],
+                          debt_diagnostic=dict(status="BOUNDED_RESEARCH_ONLY", point_valuation=False,
+                                               signal_generated=False, paper_eligible=False,
+                                               sensitivity={k: sample for k in self.study["scenarios"]}))
+        self.publish()
+        self.assertEqual(self.client.get(self.path).status_code, 503)
+        self.study.pop("debt_review")
+        self.study["scenarios"] = {}
+        self.publish()
+        result = self.client.get(self.path)
+        self.assertEqual(result.status_code, 200)
+        self.assertEqual(result.json()["sensitivity_count"], 1)
+        self.assertNotIn("intrinsic_ceiling_usd", result.text)
+        sample["below_required_margin_even_at_ceiling"] = False
+        self.publish()
+        self.assertEqual(self.client.get(self.path).status_code, 503)

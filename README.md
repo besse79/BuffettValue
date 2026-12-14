@@ -947,3 +947,51 @@ bilan ni l’incertitude sur les hypothèses du modèle. Ils conservent les moti
 d’exclusion, sans valorisation ponctuelle, signal ou admission PAPER. Le mode
 fondé sur l’acceptation SEC seule reste exploratoire et ne prouve aucune
 disponibilité historique au moment de la décision.
+
+### Disponibilité des indicateurs par entreprise
+
+La commande de recherche peut vérifier les comptes bruts et les tableaux
+de dette iXBRL du dossier de revue dont les empreintes sont épinglées.
+
+```sh
+python -m buffettvalue.coverage index.json quotes.json "$SESSION" \
+  --acceptance-only --reviews "$REVIEWS" --statement-notes \
+  --debt-facts "$FACTS" --matrix-facts "$FACTS" > study.json
+python -m buffettvalue.coverage index.json quotes.json "$SESSION" > strict.json
+```
+
+Les marges, le ROE, le ROIC, la croissance et la conversion du bénéfice
+sont calculés séparément. Chaque ratio exige des données USD sur une
+période fiscale unique, dans le même dépôt. Les soldes d’ouverture et
+de clôture et le chiffre d’affaires comparatif proviennent de ce dépôt.
+Le ROE rapproche le résultat attribuable à la société mère et ses capitaux
+propres. Les marges trimestrielles utilisent uniquement des durées de
+75 à 105 jours dans les 10-Q ou leurs amendements. Un cumul sur neuf
+mois ne constitue pas un trimestre.
+
+L’option de revue des notes ne s’applique qu’aux deux dépôts identifiés
+dans `statement_notes.py`. Elle rapproche montants courants et non courants,
+valeurs nominales et frais d’émission non amortis en évitant les doubles comptes.
+Les réceptions tardives et les identités historiques incertaines restent bloquées
+en mode strict. Aucune de ces données ne modifie l’univers du scanner.
+
+### Publication des résultats de recherche
+
+Le répertoire privé `research-coverage` contient un manifeste avec la séance
+ISO `session`, les empreintes SHA-256 `study` et `strict` et, facultativement,
+l’empreinte `windows` des simulations. Chaque objet JSON est nommé avec
+son empreinte suivie de `.json`. Installer les fichiers avant de remplacer
+atomiquement le manifeste. Conserver le manifeste précédent pour le repli.
+
+L’API publie les dates et motifs de disponibilité des indicateurs, ainsi que
+les résultats agrégés des simulations. Les pièces SEC et le journal détaillé
+des opérations restent privés. Les coûts sont rapprochés des montants des
+transactions, en euros. Le brut rajoute au capital net les commissions, le
+glissement et le change réalisés sur les mêmes quantités. Une simulation
+sans frais peut changer le dimensionnement et ne mesure pas ce brut. SPY
+est converti en euros, dividendes bruts inclus. Les positions ouvertes sont
+valorisées sans frais fictifs de liquidation. Les mesures de détention, taux
+de réussite et facteur de profit concernent les positions clôturées.
+
+Ces fenêtres se chevauchent et restent exploratoires. Elles ne démontrent
+ni la disponibilité historique des données, ni la stabilité hors échantillon.
