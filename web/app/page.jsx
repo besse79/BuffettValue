@@ -1,4 +1,5 @@
 'use client';
+import Coverage from './coverage';
 import {useEffect,useState} from 'react';
 
 const initial={growth:'',discount:'',terminal_growth:'',years:''};
@@ -211,5 +212,6 @@ export default function Page(){
         <p>{paperStatus.data_notice||'Le moteur de simulation reste inactif.'}</p>
       </>}
     </section>
+    <Coverage/>
   </main>;
 }
