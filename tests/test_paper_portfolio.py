@@ -276,3 +276,24 @@ class PostgresPaperPortfolioTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@unittest.skipUnless(os.getenv("BUFFETT_PAPER_TEST_DSN"), "isolated PostgreSQL DSN not configured")
+class PaperPrecisionTests(unittest.TestCase):
+    def test_integer_schema_blocks_cycle_and_migrates_twice(self):
+        import psycopg
+        from pathlib import Path
+        migration = (Path(__file__).resolve().parents[1] / "deploy/sql/paper_precision.sql").read_text()
+        with psycopg.connect(os.environ["BUFFETT_PAPER_TEST_DSN"], autocommit=True) as db:
+            db.execute("SET search_path = pg_temp")
+            for sql in PostgresPaperLedger.DDL:
+                db.execute(sql.replace("CREATE TABLE", "CREATE TEMP TABLE")
+                           .replace("NUMERIC(25,6)", "BIGINT").replace("NUMERIC(24,8)", "NUMERIC(18,2)"))
+            ledger = PostgresPaperLedger(db)
+            ledger.ensure_account("isolated")
+            with self.assertRaisesRegex(ValueError, "precision migration"):
+                ledger.initialize()
+            for _ in range(2):
+                db.execute(migration)
+                ledger.initialize()
+                self.assertEqual(ledger.ensure_account("isolated")["cash_eur"], "500.00000000")

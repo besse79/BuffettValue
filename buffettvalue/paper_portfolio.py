@@ -281,6 +281,17 @@ class PostgresPaperLedger:
             with self.connection.cursor() as cur:
                 for statement in self.DDL:
                     cur.execute(statement)
+                # CREATE IF NOT EXISTS leaves old integer ledgers untouched.
+                # Refuse to let PostgreSQL round a fractional trade silently.
+                cur.execute("""SELECT count(*) FROM pg_attribute
+                    WHERE NOT attisdropped AND (attrelid,attname,format_type(atttypid,atttypmod)) IN (
+                      ('bv_paper_account'::regclass,'cash','numeric(24,8)'),
+                      ('bv_paper_position'::regclass,'quantity','numeric(25,6)'),
+                      ('bv_paper_trade'::regclass,'quantity','numeric(25,6)'),
+                      ('bv_paper_valuation'::regclass,'cash_eur','numeric(24,8)'),
+                      ('bv_paper_valuation'::regclass,'equity_eur','numeric(24,8)'))""")
+                if cur.fetchone()[0] != 5:
+                    raise ValueError("PAPER precision migration required")
 
     def ensure_account(self, account_id):
         with self.connection.transaction():

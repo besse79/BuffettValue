@@ -799,3 +799,14 @@ courtier ni ordre réel.
 
 `deploy/systemd/buffettvalue-paper-daily@.*` contient des modèles de service et
 de timer uniquement; ils ne sont ni installés ni activés par le dépôt.
+
+### PAPER ledger precision
+
+The simulation runner requires six decimals for quantities and eight for cash and equity.
+On the original integer schema, suspend the BuffettValue cycle, back up configuration and
+database, verify a separate restore and run `psql -X -v ON_ERROR_STOP=1 -f deploy/sql/paper_precision.sql`
+against the isolated BuffettValue database. The script widens only known legacy types and
+can be repeated. Compare balances and row counts before resuming the timer. Existing fractional
+ledgers require no migration. Roll back to the last compatible fractional release. A legacy
+release is safe only with its matching verified backup before any later activity. Never round
+a fractional position to restore an integer schema.
