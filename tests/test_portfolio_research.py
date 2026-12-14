@@ -70,3 +70,22 @@ class PortfolioTests(TestCase):
         self.assertIsNone(output["profit_factor"])
         self.assertGreater(output["equity_eur"], 500)
         self.assertFalse(output["paper_eligible"])
+
+    def test_gross_matches_same_fills_and_costs_include_both_sides(self):
+        costs = Costs(fixed_eur=D("0.4"), slippage=D(".003"), conversion=D(".002"),
+                      proportional=D(".001"))
+        result = self.run_window(costs=costs)
+        qty = float(result["history"][0]["quantity"])
+        self.assertAlmostEqual(result["gross_equity_eur"], 500 + qty*(110-140+1))
+        self.assertAlmostEqual(result["total_cost_eur"], .8 + qty*(140+110)*.006)
+        self.assertAlmostEqual(result["gross_return"]-result["net_return"],
+                               result["total_cost_eur"]/500)
+        self.assertEqual(self.run_window(False)["gross_return"], 0)
+
+    def test_unrealized_mark_excludes_unsent_sale_cost(self):
+        self.prices[self.days[2]]["A"] = 150
+        self.prices[self.days[3]]["A"] = 221
+        result = self.run_window()
+        qty = float(result["history"][0]["quantity"])
+        self.assertAlmostEqual(result["gross_equity_eur"], 500 + qty*(221-140+1))
+        self.assertAlmostEqual(result["total_cost_eur"], .5+qty*140*.002)

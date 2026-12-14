@@ -140,7 +140,14 @@ def simulate(sessions, quotes, rates, valuations, dividends, *, fractional, cost
         value = invested()
         nav.append(cash+income+value)
         exposure.append(value/nav[-1])
+    # Add the realized charges back once, keeping the very same sizes and fills.
+    # A separate zero-cost simulation can change sizing and is not this metric.
+    charges = fees + turnover*(costs.slippage + costs.conversion)
+    gross = nav[-1] + charges
     return dict(paper_eligible=False, status="EXPLORATORY", start=sessions[0], end=sessions[-1],
+                gross_return=float(gross/initial-1), gross_equity_eur=float(gross),
+                total_cost_eur=float(charges), initial_eur=float(initial),
+                gross_basis="SAME_TRADES_BEFORE_COSTS",
                 equity_eur=float(nav[-1]), fractional=fractional, transactions=len(log),
                 history=log, open_positions=sorted(positions), pending_count=len(pending),
                 turnover=float(turnover/initial), fees_eur=float(fees), dividends_eur=float(income),
