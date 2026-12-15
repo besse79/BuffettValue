@@ -53,7 +53,31 @@ def _load(directory, digest, policy, session):
     return rows
 
 
-def _status(row):
+# Only these pinned, reviewed statements resolve a face-to-carrying mismatch.
+AGGREGATE_REVIEWS = {
+    "CCL": "d29fd782cbb4e5f2aa60583200f4eb8c551477f13b43120fca88fec8d9075467",
+    "ON": "fe45abb0d9d26bac5565eab5f79458884af1392c16aaf234dc9bd9c4459106fa",
+}
+
+
+def _verify_aggregate(row):
+    from decimal import Decimal
+    from .debt_batch import _reconcile
+
+    symbol, = row["symbols"]
+    review = row["debt_review"]
+    digest = sha256(json.dumps(review, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    _check(digest == AGGREGATE_REVIEWS.get(symbol)
+           and row.get("debt_batch") == {"status": "RECONCILED", "paper_eligible": False})
+    evidence = review["evidence"]
+    _check(review["source"]["cik"] == row["cik"]
+           and evidence["end"] == row["debt"]["period_end"] and evidence["paper_eligible"] is False)
+    gross, net, checks = _reconcile(symbol, {k: Decimal(v) for k, v in evidence["gross_evidence"].items()})
+    _check(gross == Decimal(evidence["carrying_usd"]) and net == Decimal(evidence["net_debt_usd"])
+           and checks == evidence["checks"])
+
+
+def _status(row, *, allow_aggregate=False):
     scenarios = row["scenarios"]
     if not scenarios:
         _check(row["blockers"])
@@ -63,7 +87,10 @@ def _status(row):
         value = result["intrinsic_per_share"]
         _check(type(value) in (float, int) and isfinite(value))
     if "debt_review" in row:
-        _check(row["blockers"] in (["DEBT_UNRESOLVED"], ["DEBT_UNMODELED_DEBT_COMPONENT"]))
+        if allow_aggregate and row["blockers"] == ["DEBT_AGGREGATE_MISMATCH"]:
+            _verify_aggregate(row)
+        else:
+            _check(row["blockers"] in (["DEBT_UNRESOLVED"], ["DEBT_UNMODELED_DEBT_COMPONENT"]))
         return "REVIEWED"
     _check(not row["blockers"])
     return "VALUED"
@@ -139,7 +166,7 @@ def diagnostics(report_dir):
         _check(all(row[k] == local[k] for k in ("symbols", "companyfacts_sha256", "observed")))
         received = datetime.fromisoformat(row["observed"])
         _check(received.utcoffset() is not None and received <= datetime.now(timezone.utc))
-        status = _status(row)
+        status = _status(row, allow_aggregate=True)
         local_status = _status(local)
         if local_status != "EXCLUDED":
             _check(received.astimezone(timezone.utc).date() < as_of

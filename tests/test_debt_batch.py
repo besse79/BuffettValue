@@ -85,3 +85,120 @@ class BatchTests(TestCase):
         row["blockers"].append("SHARES_MISSING")
         self.assertIsNone(batch.apply({}, row, None))
         self.assertEqual(row["scenarios"], {})
+
+    def test_leases_nested_or_additive_are_never_counted_twice(self):
+        from buffettvalue.debt_batch import LEASE, LC, LN
+        common = {CASH: D(4), CURRENT: D(5), NONCURRENT: D(15), TOTAL: D(20),
+                  LC: D(1), LN: D(3), LEASE: D(4)}
+        for symbol, carrying in (("ALB", 20), ("JBL", 24), ("FICO", 24)):
+            self.assertEqual(_reconcile(symbol, common)[:2], (carrying, carrying-4))
+            with self.assertRaises(ValueError):
+                _reconcile(symbol, {**common, LEASE: D("4.1")})
+        with self.assertRaisesRegex(ValueError, "OUTSIDE_SUBTOTAL"):
+            _reconcile("ALB", {**common, LC: D(6), LEASE: D(9)})
+
+    def test_face_to_book_and_signed_discount(self):
+        from buffettvalue.debt_batch import COST, FULL, LC, LN, OFFSET
+        for symbol, net, amounts in (
+            ("ON", 23, {TOTAL: 25, PRINCIPAL: 25, OFFSET: 2, COST: 3, FULL: 20, LC: 1, LN: 6}),
+            ("CCL", 16, {TOTAL: 25, GROSS: 25, COST: 5, FULL: 20}),
+            ("AVGO", 16, {TOTAL: 20, GROSS: 25, PRINCIPAL: 25, DISCOUNT: -5, CURRENT_TOTAL: 5, INCLUSIVE: 15}),
+        ):
+            amounts.update({CASH: 4, CURRENT: 5, NONCURRENT: 15})
+            values = {k: D(v) for k, v in amounts.items()}
+            self.assertEqual(_reconcile(symbol, values)[1], net)
+            for key in values.keys()-{CASH}:
+                with self.assertRaises(ValueError):
+                    _reconcile(symbol, {k: v for k, v in values.items() if k != key})
+            with self.assertRaises(ValueError):
+                _reconcile(symbol, {**values, TOTAL: D(19)})
+        with self.assertRaises(ValueError):
+            _reconcile("AVGO", {**values, DISCOUNT: D(5)})
+
+    def test_commercial_paper_requires_a_documented_zero(self):
+        from buffettvalue.debt_batch import CP
+        values = {TOTAL: D(10), CURRENT: D(2), NONCURRENT: D(8), CASH: D(4)}
+        with self.assertRaises(ValueError):
+            _reconcile("NTAP", values)
+        with self.assertRaises(ValueError):
+            _reconcile("NTAP", {**values, CP: D(1)})
+        self.assertEqual(_reconcile("NTAP", {**values, CP: D(0)})[:2], (10, 6))
+
+    def test_transforms_must_be_explicit_and_scoped(self):
+        from buffettvalue.debt_batch import CP
+        root = ET.Element("root")
+        unit = ET.SubElement(root, INSTANCE+"unit", id="usd")
+        ET.SubElement(unit, INSTANCE+"measure").text = "iso4217:USD"
+        scope = ET.SubElement(root, INSTANCE+"context", id="scope")
+        entity = ET.SubElement(scope, INSTANCE+"entity")
+        ET.SubElement(entity, INSTANCE+"identifier").text = "0000000042"
+        period = ET.SubElement(scope, INSTANCE+"period")
+        ET.SubElement(period, INSTANCE+"instant").text = "2026-03-31"
+        fact = ET.SubElement(root, AMOUNT, contextRef="scope", unitRef="usd",
+                             name="us-gaap:"+CP, id="cp")
+
+        def read(**kw):
+            source = dict(cik=42, report="2026-03-31")
+            return _values(ET.tostring(root), source, {CP, DISCOUNT}, **kw)[0]
+
+        for fmt, raw in (("ixt:fixed-zero", "—"), ("ixt-sec:numwordsen", "no")):
+            fact.set("format", fmt)
+            fact.text = raw
+            self.assertEqual(read(), {CP: D(0)})
+            fact.set("format", "")
+            with self.assertRaises(ValueError):
+                read()
+        fact.set("name", "us-gaap:"+DISCOUNT)
+        fact.set("sign", "-")
+        fact.text = "123"
+        with self.assertRaises(ValueError):
+            read()
+        self.assertEqual(read(signed_discount=True), {DISCOUNT: D(-123)})
+        fact.attrib.pop("sign")
+        with self.assertRaises(ValueError):
+            read(signed_discount=True)
+
+    def test_all_statement_rules_require_their_full_set_of_facts(self):
+        from buffettvalue.debt_batch import EXTRA_TAGS, REVIEWED
+        for symbol, (carrying, equations, nested) in REVIEWED.items():
+            self.assertTrue(equations)
+            self.assertTrue(set(carrying) <= EXTRA_TAGS[symbol])
+            self.assertNotIn(CASH, EXTRA_TAGS[symbol])
+            for left, right in equations:
+                self.assertFalse(set(left) & set(right))
+            for component, aggregate in nested:
+                self.assertNotIn(component, carrying)
+            with self.assertRaises(ValueError):
+                _reconcile(symbol, {CASH: D(10)})
+
+    def test_aggregate_bridge_pinned_recomputed_and_excluded_from_receipt_mode(self):
+        from hashlib import sha256
+        import json
+        from unittest.mock import patch
+        from buffettvalue.debt_batch import FULL, COST
+        from buffettvalue.issuer_diagnostics import AGGREGATE_REVIEWS, _status
+
+        values = {TOTAL: "25", GROSS: "25", COST: "5", FULL: "20", CURRENT: "5", NONCURRENT: "15", CASH: "4"}
+        evidence = dict(gross_evidence=values, net_debt_usd="16", carrying_usd="20",
+                        checks=["BRIDGE_1", "BRIDGE_2", "CARRYING_SPLIT"], paper_eligible=False, end="2026-03-31")
+        review = dict(source=dict(cik=1), evidence=evidence)
+        scenarios = {k: dict(intrinsic_per_share=12) for k in ("central", "pessimistic", "optimistic")}
+        row = dict(symbols=["CCL"], scenarios=scenarios, debt_review=review, cik=1,
+                   blockers=["DEBT_AGGREGATE_MISMATCH"], debt=dict(period_end="2026-03-31"),
+                   debt_batch=dict(status="RECONCILED", paper_eligible=False))
+
+        def digest():
+            return sha256(json.dumps(review, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+        with self.assertRaises(ValueError):
+            _status(row, allow_aggregate=True)
+        with patch.dict(AGGREGATE_REVIEWS, {"CCL": digest()}):
+            self.assertEqual(_status(row, allow_aggregate=True), "REVIEWED")
+            with self.assertRaises(ValueError):
+                _status(row)
+            values[COST] = "4"
+            with self.assertRaises(ValueError):
+                _status(row, allow_aggregate=True)
+            AGGREGATE_REVIEWS["CCL"] = digest()
+            with self.assertRaises(ValueError):
+                _status(row, allow_aggregate=True)

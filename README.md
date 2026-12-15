@@ -1029,3 +1029,15 @@ dans le rapport privé. Il distingue les rapprochements, les présentations
 non validées et l’absence de pièce primaire dans le lot. Un désaccord sur
 une pièce épinglée interrompt le calcul avant publication. Le diagnostic
 ne vaut ni admission PAPER ni preuve de disponibilité locale historique.
+
+Le second manifeste étend la revue aux dettes dont la note distingue le
+nominal de la valeur comptable et aux locations-financement. Pour chaque
+présentation approuvée, le calcul distingue les termes à additionner,
+les égalités à contrôler et les composantes déjà comprises dans un total.
+Les frais non amortis sont déduits une seule fois. Un désaccord sur un
+agrégat exige une justification exacte de la différence entre le nominal
+et la valeur au bilan. Les zéros issus de transformations iXBRL exigent
+une indication explicite dans le dépôt et la même valeur dans Company
+Facts. Une donnée absente, arrondie différemment ou contradictoire ne
+permet pas de lever un blocage. Le premier manifeste reste utilisable
+pour reproduire le périmètre antérieur.
