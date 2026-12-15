@@ -773,6 +773,17 @@ indéterminée. Cette mesure descriptive ne modifie pas le score et reste réser
 
 ## Runner quotidien PAPER isolé
 
+Le cycle relit chaque scénario du scanner et extrait ses hypothèses explicites.
+Il recalcule la valeur intrinsèque, la marge et la part terminale avant de
+persister le signal. Une liste d’hypothèses seule reste acceptée pour les anciens
+appels. Les formats mixtes, les champs en conflit et les résultats divergents
+sont rejetés. Le rapport du runner ajoute un code de contrôle DCF en cas
+d’échec de ce rapprochement, sans inclure le contenu d’une exception.
+
+Un signal validé reste en attente si aucune séance postérieure n’est disponible.
+L’installation d’une correction ne rejoue aucun cycle et ne crée aucun signal
+rétroactif.
+
 `python -m buffettvalue.paper_daily_runner` enchaîne le scan SEC/MKD, les candidats
 DCF issus de faits déposés et le ledger PostgreSQL BuffettValue isolé. Le runner
 reste en recherche seule par défaut; l'activation exige exactement
