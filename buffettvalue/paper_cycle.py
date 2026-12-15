@@ -187,6 +187,48 @@ def _next_execution_bar(signal, *, cycle_at, market_reader):
     return doc, row
 
 
+class ScenarioEvidenceError(ValueError):
+    """Safe classification only. Never include a payload in runner diagnostics."""
+
+
+def _recheck_scenarios(candidate):
+    """Rebuild the scanner's input and verify every reported result before persistence."""
+    assumptions = {"growth", "discount", "terminal_growth", "years"}
+    outputs = {"name", "assumptions", "intrinsic_per_share", "margin_of_safety",
+               "terminal_share_of_enterprise_value"}
+    supplied = candidate.get("scenarios")
+    if not isinstance(supplied, list) or not 1 <= len(supplied) <= 10:
+        raise ScenarioEvidenceError("PAPER_DCF_SCENARIO_FORMAT_INVALID")
+    inputs = []
+    nested = isinstance(supplied[0], dict) and "assumptions" in supplied[0]
+    for scenario in supplied:
+        if not isinstance(scenario, dict):
+            raise ScenarioEvidenceError("PAPER_DCF_SCENARIO_FORMAT_INVALID")
+        if nested:
+            params = scenario.get("assumptions")
+            if set(scenario) != outputs or not isinstance(params, dict) or set(params) != assumptions:
+                raise ScenarioEvidenceError("PAPER_DCF_SCENARIO_FORMAT_INVALID")
+            inputs.append(dict(name=scenario["name"], **params))
+        elif set(scenario) == assumptions | {"name"}:
+            # Explicit input-only candidates predate the scanner's result envelope.
+            inputs.append(scenario)
+        else:
+            raise ScenarioEvidenceError("PAPER_DCF_SCENARIO_FORMAT_INVALID")
+    try:
+        evaluated = evaluate_dcf_scenarios(
+            filed_inputs=candidate.get("filed_inputs"), price=candidate.get("reference_price"),
+            quality_score=candidate.get("quality_score"), quality_max_score=candidate.get("quality_max_score"),
+            sec_cutoff=candidate.get("sec_cutoff"), signal_at=candidate.get("signal_at"),
+            scenarios=inputs)
+        if nested and _json(evaluated["scenarios"]) != _json(supplied):
+            raise ScenarioEvidenceError("PAPER_DCF_SCENARIO_OUTPUT_MISMATCH")
+    except ScenarioEvidenceError:
+        raise
+    except (ValueError, KeyError, TypeError, ArithmeticError) as exc:
+        raise ScenarioEvidenceError("PAPER_DCF_SCENARIO_RECALCULATION_FAILED") from exc
+    return evaluated
+
+
 def run_daily_paper_cycle(report, *, ledger: PostgresPaperLedger, cycle_at,
                           market_reader, fx_reader,
                           account_id=PAPER_ACCOUNT_ID,
@@ -294,14 +336,7 @@ def run_daily_paper_cycle(report, *, ledger: PostgresPaperLedger, cycle_at,
                         or published > available or observed != available or available > signal_time
                         or _instant(signal_evidence.get("ingested_at")) > signal_time):
                     raise ValueError("PAPER_CANDIDATE_MARKET_PROVENANCE_INVALID")
-                evaluated = evaluate_dcf_scenarios(
-                    filed_inputs=candidate.get("filed_inputs"),
-                    price=candidate.get("reference_price"),
-                    quality_score=candidate.get("quality_score"),
-                    quality_max_score=candidate.get("quality_max_score"),
-                    sec_cutoff=candidate.get("sec_cutoff"),
-                    signal_at=candidate.get("signal_at"),
-                    scenarios=candidate.get("scenarios"))
+                evaluated = _recheck_scenarios(candidate)
                 expected_intrinsic = min(
                     row["intrinsic_per_share"] for row in evaluated["scenarios"])
                 if (evaluated.get("status") != "RESEARCH_GATES_PASSED"

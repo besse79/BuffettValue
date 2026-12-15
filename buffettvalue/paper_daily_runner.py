@@ -12,7 +12,7 @@ from math import isfinite
 
 from .daily_pipeline import persist_report, run_daily_scan
 from .paper_cycle import (PAPER_ACCOUNT_ID, PAPER_WARNING, run_daily_paper_cycle,
-                          validate_risk_policy)
+                          ScenarioEvidenceError, validate_risk_policy)
 from .sec_download import validate_user_agent
 
 
@@ -253,11 +253,16 @@ def run_daily_paper_pipeline(*, universe, as_of, sec_user_agent, cache_dir,
                 paper_simulation_only=True, risk_policy=risk_policy,
                 account_id=account_id)
     except Exception as exc:
+        failures = ["PAPER_LEDGER_OR_CYCLE_FAILED"]
+        if isinstance(exc, ScenarioEvidenceError) and str(exc) in {
+                "PAPER_DCF_SCENARIO_FORMAT_INVALID", "PAPER_DCF_SCENARIO_OUTPUT_MISMATCH",
+                "PAPER_DCF_SCENARIO_RECALCULATION_FAILED"}:
+            failures.append(str(exc))
         report["paper_runner"].update({
             "status": "BLOCKED", "mode": "RESEARCH_ONLY",
             "paper_enabled": False, "account_creation": False,
             "blockers": list(dict.fromkeys(
-                report["paper_runner"]["blockers"] + ["PAPER_LEDGER_OR_CYCLE_FAILED"])),
+                report["paper_runner"]["blockers"] + failures)),
             "cycle": None, "failure_type": type(exc).__name__,
         })
         return report
