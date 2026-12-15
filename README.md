@@ -1006,3 +1006,26 @@ de réussite et facteur de profit concernent les positions clôturées.
 
 Ces fenêtres se chevauchent et restent exploratoires. Elles ne démontrent
 ni la disponibilité historique des données, ni la stabilité hors échantillon.
+
+### Rapprochement de dette par lot de dépôts vérifiés
+
+La commande de couverture accepte aussi `--debt-batch DOSSIER` avec
+`--acceptance-only` et `--debt-facts`. Le dossier privé contient le manifeste
+`sources.json` dont l’empreinte est épinglée et les documents SEC sous
+`private/<sha256-de-l-url>.html.gz`. Le contrôle impose le CIK, la date
+d’arrêté, l’identifiant du dépôt, son horodatage d’acceptation, l’URL SEC,
+le reçu et l’empreinte du document. Changer de dépôt nécessite une nouvelle
+revue de la présentation du bilan et des notes.
+
+Chaque montant standard du rapprochement est relu dans Company Facts et
+dans le contexte consolidé du dépôt en USD. Les extensions d’un émetteur
+ne servent qu’à vérifier sa propre présentation. Les échéances, le total
+comptable et, lorsqu’ils sont rapprochés, le nominal et les frais non
+amortis doivent concorder exactement. Aucun montant contradictoire ne peut
+être remplacé par une approximation. La trésorerie est soustraite une fois.
+
+Les lignes dont le seul obstacle est la dette portent un champ `debt_batch`
+dans le rapport privé. Il distingue les rapprochements, les présentations
+non validées et l’absence de pièce primaire dans le lot. Un désaccord sur
+une pièce épinglée interrompt le calcul avant publication. Le diagnostic
+ne vaut ni admission PAPER ni preuve de disponibilité locale historique.
