@@ -10,6 +10,7 @@ from xml.etree import ElementTree
 from .debt_bounds import CASH, CURRENT, NONCURRENT, TOTAL, GROSS, _document
 from .statement_notes import AMOUNT, INSTANCE, PRINCIPAL, DISCOUNT
 
+EXTENDED_MANIFEST = "2f03f075986be99a7db300319d15407c730785ce1bfdefe6d96012ea0706cba5"
 MANIFEST = "236b9f0de9563cdd0abcbf9a4afe341cde678f0ee3db2dd8ae4f53f48e52ee3b"
 # Only these statements have had their note and balance sheet scope compared.
 # The symbols here are also bound to the exact accession, CIK and digest in MANIFEST.
@@ -31,12 +32,118 @@ CUSTOM = {"ptc:GrossDebt", "rcl:DebtLongTermAndShortTermIncludingFinancingCosts"
           "tel:CurrentAndLongTermDebt", "tel:DebtInstrumentCarryingAmount1"}
 
 
+# These rules describe specific reviewed statements, never a ticker across time.
+# An equation equates the sum of the left tags to the sum of the right tags.
+# Amounts used in checks do not enter the carrying amount a second time.
+FULL = INCLUSIVE + "IncludingCurrentMaturities"
+ALL = "DebtAndCapitalLeaseObligations"
+DUE = INCLUSIVE + "Current"
+LEASE = "FinanceLeaseLiability"
+LC, LN = LEASE+"Current", LEASE+"Noncurrent"
+CP = "CommercialPaper"
+COST = "DeferredFinanceCostsNet"
+UNAMORTIZED = "DebtInstrumentUnamortizedDiscountPremiumNet"
+OFFSET = "DebtInstrumentUnamortizedDiscount"
+REVIEWED = {
+    "AVGO": ((TOTAL,), (
+        ((TOTAL,), (CURRENT, NONCURRENT)), ((CURRENT,), (CURRENT_TOTAL,)), ((NONCURRENT,), (INCLUSIVE,)),
+        ((PRINCIPAL,), (GROSS,)), ((GROSS, DISCOUNT), (TOTAL,))), ()),
+    "LYV": ((GROSS,), (
+        ((GROSS,), (DUE, INCLUSIVE)), ((PRINCIPAL,), (GROSS, DISCOUNT))), ()),
+    "LVS": ((FULL,), (
+        ((FULL,), (DUE, INCLUSIVE)),
+        (("lvs:LongTermDebtAndLeaseObligationIncludingCurrentMaturitiesGross",), (FULL, DISCOUNT))), ()),
+    "TSLA": (("tsla:LongTermDebtAndFinanceLeasesCurrent", "tsla:LongTermDebtAndFinanceLeasesNoncurrent"), (
+        (("tsla:LongTermDebtAndFinanceLeasesCurrent",), (CURRENT_TOTAL, LC)),
+        (("tsla:LongTermDebtAndFinanceLeasesNoncurrent",), (TOTAL, LN))), ()),
+    "PM": ((FULL, SHORT), (((FULL,), (DUE, INCLUSIVE)),), ((LEASE, FULL),)),
+    "TDG": ((TOTAL, BANK), (
+        ((TOTAL,), (CURRENT, INCLUSIVE)), ((LEASE,), (LC, LN)), ((PRINCIPAL,), ("DebtInstrumentFaceAmount", LEASE))),
+        ((LC, CURRENT), (LN, INCLUSIVE))),
+    "NTAP": ((TOTAL,), (((TOTAL,), (CURRENT, NONCURRENT)),), ()),
+    "SOLV": ((GROSS,), (
+        ((GROSS,), (CURRENT_TOTAL, NONCURRENT)),
+        ((CURRENT_TOTAL,), ("solv:ShortTermDebtAndLongTermDebtCurrentMaturities",))), ((LN, NONCURRENT),)),
+    "VMC": ((TOTAL, SHORT, LC, LN), (
+        ((TOTAL,), (CURRENT, NONCURRENT)), ((PRINCIPAL,), (TOTAL, DISCOUNT)), ((GROSS,), (PRINCIPAL,))), ()),
+    "FSLR": ((GROSS, LEASE), (
+        ((GROSS,), (CURRENT_TOTAL, NONCURRENT)), ((GROSS,), ("fslr:TotalDebtPrincipal",)),
+        ((LEASE,), (LC, LN))), ()),
+    # Carrying value, exact identities, and nested items already included.
+    "AXON": ((TOTAL,), (
+        ((TOTAL,), (CURRENT, NONCURRENT)), ((CURRENT,), ("NotesPayableCurrent",)),
+        ((NONCURRENT,), ("LongTermNotesPayable",)), ((PRINCIPAL,), (TOTAL, DISCOUNT))), ()),
+    "CNC": ((ALL,), (((ALL,), (CURRENT, NONCURRENT)),), ()),
+    "DGX": ((TOTAL,), (((TOTAL,), (CURRENT, NONCURRENT)), ((INCLUSIVE,), (NONCURRENT,))), ()),
+    "CAH": (("cah:CarryingAmountofLongTermandotherShortTermBorrowings",), (
+        (("cah:CarryingAmountofLongTermandotherShortTermBorrowings",), (DUE, INCLUSIVE)),), ()),
+    "MCK": ((TOTAL,), (((TOTAL,), (DUE, INCLUSIVE)),), ()),
+    "DVA": ((FULL,), (((FULL,), (DUE, INCLUSIVE)),), ()),
+    "LHX": ((FULL,), (
+        ((FULL,), (DUE, INCLUSIVE)), ((INCLUSIVE,), (NONCURRENT,)),
+        ((FULL, DISCOUNT), (PRINCIPAL, "hrs:FinancingLeaseLiabilityAndOtherDebt"))), ()),
+    "RSG": ((FULL,), (
+        ((FULL,), (DUE, INCLUSIVE)),
+        (("rsg:DebtLongTermAndShortTermCombinedAmountGrossAndLeaseObligation",),
+         (FULL, UNAMORTIZED))), ()),
+    "EBAY": ((ALL,), (
+        ((ALL,), (CURRENT_TOTAL, INCLUSIVE)),
+        ((CURRENT_TOTAL, "ebay:DebtInstrumentUnamortizedDiscountPremiumAndDebtIssuanceCostsNetCurrent"),
+         (CURRENT, "LongTermCommercialPaperCurrent", "OtherShortTermBorrowings"))), ()),
+    # Current maturities within the long-term total. Separate short debt is additive.
+    "RTX": ((FULL, SHORT), (
+        ((FULL,), (DUE, INCLUSIVE)), ((FULL, DISCOUNT), (PRINCIPAL,))), ()),
+    "CMI": ((PRINCIPAL,), (
+        ((ALL,), (CURRENT, INCLUSIVE)), ((PRINCIPAL,), (ALL, BANK, CP))), ((LEASE, ALL),)),
+    # Finance leases already included in the debt subtotal.
+    "ALB": ((TOTAL,), (
+        ((TOTAL,), (CURRENT, NONCURRENT)), ((LEASE,), (LC, LN))), ((LC, CURRENT), (LN, NONCURRENT))),
+    "PWR": ((FULL,), (
+        ((FULL,), (DUE, INCLUSIVE)), ((DUE,), (CURRENT_TOTAL,))), ((LEASE, FULL),)),
+    "BBY": ((ALL,), (
+        ((ALL,), (DUE, INCLUSIVE)),
+        ((ALL, DISCOUNT),
+         ("bby:LongTermDebtExcludingDebtDiscountsAndIssuanceCostsAndFinancingAndCapitalLeaseObligations",
+          LEASE))), ()),
+    "LII": ((ALL,), (((ALL,), (CP, DUE, INCLUSIVE)),), ((LC, DUE), (LN, INCLUSIVE))),
+    "OXY": ((FULL,), (
+        ((FULL,), (DUE, INCLUSIVE)), ((NONCURRENT,), (INCLUSIVE,)), ((FULL,), (TOTAL, LC, LN)),
+        ((DUE,), (LC, "oxy:LongTermDebtCurrentMaturitiesExcludingFinanceLeases"))), ((LN, INCLUSIVE),)),
+    "MU": ((ALL,), (
+        ((ALL,), (CURRENT_TOTAL, INCLUSIVE)), ((LEASE,), (LC, LN)), ((CURRENT_TOTAL,), (LC,)),
+        ((ALL,), (TOTAL, LEASE)), (("mu:LongTermDebtGrossAndFinanceLeaseLiability",), (ALL, DISCOUNT))), ()),
+    "TMO": ((TOTAL, LEASE), (
+        ((TOTAL, LEASE), (CURRENT_TOTAL, INCLUSIVE)), ((PRINCIPAL,), (TOTAL, COST, UNAMORTIZED))), ()),
+    # These notes classify finance leases outside borrowings.
+    "FICO": ((TOTAL, LEASE), (((TOTAL,), (CURRENT, NONCURRENT)), ((LEASE,), (LC, LN))), ()),
+    "JBL": ((TOTAL, LEASE), (((TOTAL,), (CURRENT, NONCURRENT)), ((LEASE,), (LC, LN))), ()),
+    "WST": ((TOTAL, LEASE), (
+        ((TOTAL,), (CURRENT, NONCURRENT)), ((LEASE,), (LC, LN)), ((PRINCIPAL,), (TOTAL, ISSUE_COSTS))), ()),
+    # An aggregate conflict can only be cleared by a full face-to-book bridge.
+    "ON": ((FULL, LC, LN), (
+        ((FULL,), (CURRENT, NONCURRENT)), ((TOTAL,), (PRINCIPAL,)),
+        ((PRINCIPAL,), (FULL, COST, OFFSET))), ()),
+    "CCL": ((FULL,), (
+        ((FULL,), (CURRENT, NONCURRENT)), ((TOTAL,), (GROSS,)), ((GROSS,), (FULL, COST))), ()),
+}
+POLICIES.update(dict.fromkeys(REVIEWED, "reviewed"))
+POLICIES.update(dict.fromkeys(("COHR", "SNPS", "FIX", "SBAC", "TDY", "EQT", "VRT"),
+                              "maturities"))
+EXPLICIT_ZERO = {"SOLV", "RTX", "NTAP"}
+EXTRA_TAGS = {
+    symbol: {tag for pair in equations for side in pair for tag in side}
+            | {tag for pair in nested for tag in pair} | set(carrying)
+    for symbol, (carrying, equations, nested) in REVIEWED.items()
+}
+CUSTOM.update(tag for tags in EXTRA_TAGS.values() for tag in tags if ":" in tag)
+
+
 def _require(test, reason):
     if not test:
         raise ValueError(reason)
 
 
-def _values(statement, source, tags):
+def _values(statement, source, tags, *, signed_discount=False):
     _require(b"<!DOCTYPE" not in statement.upper(), "UNSAFE_DOCUMENT")
     root = ElementTree.fromstring(statement)
     contexts = [e for e in root.iter(INSTANCE+"context")
@@ -58,12 +165,20 @@ def _values(statement, source, tags):
         if tag not in tags or fact.get("contextRef") != context:
             continue
         number = "".join(fact.itertext()).strip()
+        fmt = fact.get("format", "").split(":")[-1]
+        if fact.get("format") == "ixt:fixed-zero" and number in ("—", "–", "-"):
+            number, fmt = "0", ""
+        if tag == CP and fact.get("format") in ("ixt:fixed-zero", "ixt-sec:numwordsen") and number == "no":
+            number, fmt = "0", ""
+        negative = signed_discount and tag == DISCOUNT
         _require(fact.get("unitRef") in units and fact.get("scale", "0") in ("0", "3", "6", "9")
-                 and fact.get("id") and fact.get("sign") is None
-                 and fact.get("format", "").split(":")[-1] in ("", "num-dot-decimal", "numdotdecimal")
+                 and fact.get("id") and fact.get("sign") == ("-" if negative else None)
+                 and fmt in ("", "num-dot-decimal", "numdotdecimal")
                  and re.fullmatch(r"(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)(?:\.[0-9]+)?", number),
                  "INVALID_AMOUNT_OR_UNIT")
         value = Decimal(number.replace(",", "")) * 10**int(fact.get("scale", "0"))
+        if negative:
+            value = -value
         _require(amounts.setdefault(tag, value) == value, "AMBIGUOUS_AMOUNT")
         refs.setdefault(tag, []).append(fact.get("id"))
     return amounts, context, refs
@@ -75,7 +190,9 @@ def _reconcile(symbol, values):
     checked = set()
 
     def amount(tag):
-        _require(tag in values and values[tag].is_finite() and values[tag] >= 0, "MISSING_OR_INVALID_AMOUNT")
+        _require(tag in values and values[tag].is_finite() and
+                 (values[tag] < 0 if tag == DISCOUNT and symbol == "AVGO" else values[tag] >= 0),
+                 "MISSING_OR_INVALID_AMOUNT")
         required.add(tag)
         return values[tag]
 
@@ -83,7 +200,22 @@ def _reconcile(symbol, values):
         _require(a == b, label)
         checked.add(label)
 
-    if policy in ("current", "maturities"):
+    if policy == "reviewed":
+        carrying, equations, nested = REVIEWED[symbol]
+
+        def subtotal(tags):
+            _require(tags and len(tags) == len(set(tags)), "INVALID_SUBTOTAL")
+            return sum(amount(t) for t in tags)
+
+        for index, (left, right) in enumerate(equations):
+            match(subtotal(left), subtotal(right), "CARRYING_SPLIT" if not index else f"BRIDGE_{index}")
+        for part, parent in nested:
+            _require(amount(part) <= amount(parent), "COMPONENT_OUTSIDE_SUBTOTAL")
+            checked.add(f"INCLUDED_{part}")
+        if symbol in EXPLICIT_ZERO:
+            match(amount(CP), Decimal(0), "EXPLICIT_NO_COMMERCIAL_PAPER")
+        gross = subtotal(carrying)
+    elif policy in ("current", "maturities"):
         # In these filings the reviewed debt table reports total carrying value.
         gross = amount(TOTAL)
         match(gross, amount(CURRENT_TOTAL if policy == "current" else CURRENT) + amount(NONCURRENT),
@@ -141,14 +273,14 @@ def _review(directory, facts, issuer, row, session, source):
     with gzip.open(path, "rb") as stream:
         raw = stream.read(24_000_001)
     _require(len(raw) <= 24_000_000 and sha256(raw).hexdigest() == source["sha"], "STATEMENT_DIGEST")
-    tags = STANDARD | CUSTOM
+    tags = STANDARD | CUSTOM | EXTRA_TAGS.get(symbol, set())
     if symbol in ("RCL", "PTC"):
         tags.add(ISSUE_COSTS)
     if symbol in ("DELL", "INTU", "TEL"):
         tags.add(DISCOUNT)
     if symbol in ("DELL", "INTU"):
         tags.add(PRINCIPAL)
-    values, context, refs = _values(raw, source, tags)
+    values, context, refs = _values(raw, source, tags, signed_discount=symbol == "AVGO")
     facts_doc = _document(facts, issuer)
     matched = {}
     for tag in tags-CUSTOM:
@@ -174,7 +306,7 @@ class Batch:
     def __init__(self, directory, facts):
         self.directory, self.facts = directory, facts
         data = (directory/"sources.json").read_bytes()
-        _require(sha256(data).hexdigest() == MANIFEST, "BATCH_MANIFEST_DIGEST")
+        _require(sha256(data).hexdigest() in (MANIFEST, EXTENDED_MANIFEST), "BATCH_MANIFEST_DIGEST")
         self.sources = json.loads(data)
 
     def apply(self, issuer, row, session):
@@ -185,8 +317,9 @@ class Batch:
         source = self.sources.get(symbol)
         if not source or symbol not in POLICIES:
             return "NO_PRIMARY_REVIEW" if not source else "UNRECONCILED_PRESENTATION"
-        _require(row["blockers"][0] in ("DEBT_UNRESOLVED", "DEBT_UNMODELED_DEBT_COMPONENT"),
-                 "UNSUPPORTED_BLOCKER")
+        expected = (("DEBT_AGGREGATE_MISMATCH",) if symbol in ("CCL", "ON") else
+                    ("DEBT_UNRESOLVED", "DEBT_UNMODELED_DEBT_COMPONENT"))
+        _require(row["blockers"][0] in expected, "UNSUPPORTED_BLOCKER")
         evidence = _review(self.directory, self.facts, issuer, row, session, source)
         row["debt_review"] = dict(source=source, evidence=evidence)
         row["scenarios"] = sensitivity(row["fcf"]["free_cash_flow_usd"], float(evidence["net_debt_usd"]),
