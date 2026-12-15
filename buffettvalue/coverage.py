@@ -130,7 +130,14 @@ def assess(issuer, quote, session, *, acceptance_only=False, reviews=None):
     return result
 
 
-def report(index, quotes, session, acceptance_only=False, reviews=None, debt_facts=None, matrix_facts=None):
+def report(index, quotes, session, acceptance_only=False, reviews=None, debt_facts=None, matrix_facts=None,
+           debt_batch=None):
+    batch = None
+    if debt_batch is not None:
+        if not acceptance_only or debt_facts is None:
+            raise ValueError("debt batch requires exploratory mode with original facts")
+        from .debt_batch import Batch
+        batch = Batch(debt_batch, debt_facts)
     metadata = json.loads(index.read_bytes())
     rows, counts = [], Counter()
     for cik, (key, digest) in metadata["chunks"].items():
@@ -143,6 +150,11 @@ def report(index, quotes, session, acceptance_only=False, reviews=None, debt_fac
         if str(issuer["cik"]) != cik:
             raise ValueError("index identity mismatch")
         row = assess(issuer, quotes.get(cik), session, acceptance_only=acceptance_only, reviews=reviews)
+        if batch is not None:
+            outcome = batch.apply(issuer, row, session)
+            if outcome:
+                row["debt_batch"] = dict(status=outcome, paper_eligible=False)
+                counts["BATCH_" + outcome] += 1
         if debt_facts is not None:
             from .debt_bounds import diagnose
             review = diagnose(debt_facts, issuer, row, session, acceptance_only=acceptance_only)
@@ -173,11 +185,12 @@ if __name__ == "__main__":
     parser.add_argument("--debt-facts", type=Path)
     parser.add_argument("--matrix-facts", type=Path)
     parser.add_argument("--statement-notes", action="store_true")
+    parser.add_argument("--debt-batch", type=Path)
     args = parser.parse_args()
     if args.statement_notes and not (args.reviews and args.acceptance_only):
         parser.error("--statement-notes requires --reviews and --acceptance-only")
     reviews = load_reviews(args.reviews, statement_notes=args.statement_notes) if args.reviews else None
     print(json.dumps(report(args.index, json.loads(args.quotes.read_bytes()), args.session,
                             args.acceptance_only, reviews,
-                            args.debt_facts, args.matrix_facts),
+                            args.debt_facts, args.matrix_facts, args.debt_batch),
                      allow_nan=False, sort_keys=True))
