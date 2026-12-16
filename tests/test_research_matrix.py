@@ -91,3 +91,58 @@ class MatrixTests(TestCase):
             item.update(form="10-Q", start="2024-10-01")
         item["start"] = "2024-01-01"
         self.assertEqual(self.evaluate(True)["status"]["net_margin"], "MISSING_FACT")
+
+    def add_flow(self, tag, value, **extra):
+        template = self.gaap["OperatingIncomeLoss"]["units"]["USD"][-1]
+        row = dict(template, val=value, **extra)
+        self.gaap.setdefault(tag, {"units": {"USD": []}})["units"]["USD"].append(row)
+        return row
+
+    def test_exact_consolidated_revenue_requires_profit_bridge(self):
+        self.add_flow("Revenues", 800)
+        self.assertEqual(self.evaluate()["status"]["net_margin"], "CONFLICT")
+        self.add_flow("CostsAndExpenses", 680)
+        result = self.evaluate()
+        self.assertEqual(result["values"]["net_margin"], 82/800)
+        self.assertEqual(result["values"]["operating_margin"], 120/800)
+        self.assertEqual(result["values"]["fcf_margin"], 152/800)
+        self.assertEqual(result["reconciliations"][0]["metric"], "revenue")
+        self.add_flow("GrossProfit", 400)
+        self.add_flow("CostOfRevenue", 399.999)
+        self.assertEqual(self.evaluate()["status"]["net_margin"], "CONFLICT")
+
+    def test_same_day_disagreement_or_currency_blocks_reconciliation(self):
+        self.add_flow("Revenues", 800)
+        self.add_flow("CostsAndExpenses", 680)
+        units = self.gaap["CostsAndExpenses"]["units"]
+        units["EUR"] = list(units["USD"])
+        self.assertEqual(self.evaluate()["status"]["net_margin"], "CONFLICT")
+        units.pop("EUR")
+        self.add_flow("Revenues", 800, accn="0000001234-25-000003")
+        self.assertEqual(self.evaluate()["status"]["net_margin"], "CONFLICT")
+
+    def test_profit_net_of_minority_requires_exact_independent_common_result(self):
+        self.gaap.pop("NetIncomeLoss")
+        self.add_flow("ProfitLoss", 100)
+        self.add_flow("NetIncomeLossAttributableToNoncontrollingInterest", 18)
+        self.assertNotIn("roe", self.evaluate()["values"])
+        common = self.add_flow("NetIncomeLossAvailableToCommonStockholdersBasic", 82)
+        result = self.evaluate()
+        self.assertEqual(result["values"]["roe"], 82/405)
+        self.assertEqual(result["values"]["cash_conversion"], 180/82)
+        common["val"] = 81
+        self.assertNotIn("roe", self.evaluate()["values"])
+        common.update(val=82, start="2024-02-01")
+        self.assertNotIn("roe", self.evaluate()["values"])
+
+    def test_prior_revenue_reconciled_only_on_the_same_annual_filing(self):
+        prior = dict(start="2023-01-01", end="2023-12-31")
+        self.add_flow("Revenues", 680, **prior)
+        self.add_flow("RevenueFromContractWithCustomerExcludingAssessedTax", 610, **prior)
+        self.add_flow("GrossProfit", 180, **prior)
+        cost = self.add_flow("CostOfRevenue", 500, **prior)
+        self.assertNotIn("revenue_growth", self.evaluate()["values"])
+        self.add_flow("Revenues", 700)
+        self.assertEqual(self.evaluate()["values"]["revenue_growth"], 700/680-1)
+        cost["accn"] = "0000001234-25-000003"
+        self.assertNotIn("revenue_growth", self.evaluate()["values"])

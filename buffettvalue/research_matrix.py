@@ -25,6 +25,80 @@ def _verified(issuer, accession, filed, session, forms):
     return accepted.date() < session and accepted <= instant(issuer["facts"]["observed_at"])
 
 
+def _reconcile_flows(gaap, series, period, accession, form, filed):
+    """Use only the selected filing. Keep evidence private and separate from trading."""
+    from decimal import Decimal
+    bridges = []
+
+    def fact(tag, interval):
+        amounts = set()
+        for unit, entries in gaap.get(tag, {}).get("units", {}).items():
+            for entry in entries:
+                if entry.get("end") != interval[1].isoformat():
+                    continue
+                if entry.get("accn") != accession:
+                    if (entry.get("filed") == filed.isoformat() and entry.get("form") == form
+                            and entry.get("start") == interval[0].isoformat()):
+                        return None
+                    continue
+                if not entry.get("start"):
+                    return None
+                if entry["start"] != interval[0].isoformat():
+                    continue
+                value = entry.get("val")
+                if (entry.get("form") != form or entry.get("filed") != filed.isoformat()
+                        or unit != "USD" or type(value) not in (int, float) or not isfinite(value)):
+                    return None
+                amounts.add(Decimal(str(value)))
+        return amounts.pop() if len(amounts) == 1 else None
+
+    def record(metric, interval, amount, tags):
+        series[metric][interval] = dict(status="AVAILABLE", filed=filed, accession=accession,
+                                        value=float(amount), tags=tags)
+        bridges.append(dict(metric=metric, start=str(interval[0]), end=str(interval[1]), tags=tags))
+
+    # ProfitLoss includes minority interests. Require exact agreement with a
+    # separately disclosed result attributable to common shareholders.
+    income = ["ProfitLoss", "NetIncomeLossAttributableToNoncontrollingInterest",
+              "NetIncomeLossAvailableToCommonStockholdersBasic"]
+    if period not in series["net_income"]:
+        profit, minority, common = (fact(tag, period) for tag in income)
+        if None not in (profit, minority, common) and profit - minority == common:
+            record("net_income", period, common, income)
+
+    # A contract subtotal alone cannot identify consolidated sales. Reconcile
+    # reported total revenue to an independent expense and profit equation.
+    contract = "RevenueFromContractWithCustomerExcludingAssessedTax"
+    for interval, row in series["revenue"].items():
+        if interval != period and interval[1] != period[0]-timedelta(days=1):
+            continue
+        if row["filed"] != filed or row["status"] != "UNRESOLVED":
+            continue
+        start, end = map(str, interval)
+        if any(e.get("accn") != accession or unit != "USD" or tag == "SalesRevenueNet"
+               for tag in FLOW_TAGS["revenue"]
+               for unit, entries in gaap.get(tag, {}).get("units", {}).items() for e in entries
+               if e.get("start") == start and e.get("end") == end and e.get("filed") == filed.isoformat()
+               and e.get("form") in (FORMS | {"10-Q", "10-Q/A"})):
+            continue
+        total, subset = fact("Revenues", interval), fact(contract, interval)
+        if total is None or subset is None or not 0 <= subset < total:
+            continue
+        matches = []
+        for profit, expense in (("OperatingIncomeLoss", "CostsAndExpenses"),
+                                ("GrossProfit", "CostOfRevenue"),
+                                ("GrossProfit", "CostOfGoodsAndServicesSold")):
+            result, cost = fact(profit, interval), fact(expense, interval)
+            if result is not None and cost is not None:
+                if result + cost != total or cost < 0:
+                    matches.clear()
+                    break
+                matches.extend([profit, expense])
+        if matches:
+            record("revenue", interval, total, ["Revenues", contract, *matches])
+    return bridges
+
+
 def _calculate(document, issuer, row, session, *, quarter):
     """Use only the latest unambiguous fiscal period, with no older-period fallback."""
     forms, length = ({"10-Q", "10-Q/A"}, (75, 105)) if quarter else (FORMS, (330, 380))
@@ -85,6 +159,12 @@ def _calculate(document, issuer, row, session, *, quarter):
                     return exclude("UNVERIFIED_FILING")
     result.update(period_start=period[0].isoformat(), filed=latest.isoformat(), accession=accession)
 
+    bridges = _reconcile_flows(gaap, series, period, accession,
+                               issuer["timeline"][accession]["form"], latest)
+    if bridges:
+        result["reconciliations"] = bridges
+        facts = {key: data.get(period) for key, data in series.items()}
+
     def compute(key, needs, calculation):
         for name in needs:
             item = facts[name]
@@ -131,6 +211,9 @@ def _calculate(document, issuer, row, session, *, quarter):
         previous = prior[0]
         if (previous["filed"], previous["accession"]) != (latest, accession):
             return "OTHER_FILING"
+        if any(b["metric"] == "revenue" for b in bridges) and (
+                "Revenues" not in previous["tags"] or "Revenues" not in facts["revenue"]["tags"]):
+            return "NO_PRIOR_PERIOD"
         return revenue/previous["value"] - 1 if previous["value"] > 0 and revenue > 0 else None
 
     def roe(net):
