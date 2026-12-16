@@ -1041,3 +1041,19 @@ une indication explicite dans le dépôt et la même valeur dans Company
 Facts. Une donnée absente, arrondie différemment ou contradictoire ne
 permet pas de lever un blocage. Le premier manifeste reste utilisable
 pour reproduire le périmètre antérieur.
+
+### Rapprochements des flux dans la matrice de recherche
+
+Pour un même exercice ou trimestre, le chiffre d’affaires consolidé peut
+dépasser les seules recettes des contrats clients. En cas de divergence,
+la matrice exige que le total publié soit exactement égal au résultat
+opérationnel augmenté des coûts et charges, ou à la marge brute augmentée
+du coût des ventes. Si les deux contrôles existent, ils doivent concorder.
+La croissance nécessite alors le total consolidé pour les deux périodes.
+
+En l’absence de résultat net part du groupe, le résultat consolidé diminué
+de la part minoritaire doit correspondre exactement au résultat attribuable
+aux actions ordinaires. Ces contrôles utilisent le même dépôt, la même
+période et des montants en USD. Les concepts et dates sont conservés dans
+le champ privé `reconciliations`. Cette analyse à la date d’acceptation
+reste exclue du calcul des ordres et de la preuve de réception historique.
