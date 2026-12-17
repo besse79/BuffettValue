@@ -45,6 +45,18 @@ COST = "DeferredFinanceCostsNet"
 UNAMORTIZED = "DebtInstrumentUnamortizedDiscountPremiumNet"
 OFFSET = "DebtInstrumentUnamortizedDiscount"
 REVIEWED = {
+    # KDP classifies both lease liabilities in other liabilities. Current
+    # debt already includes the current maturities of long-term obligations.
+    "KDP": ((CURRENT_TOTAL, NONCURRENT, LEASE),
+            (((LEASE,), (LC, LN)),), ((CURRENT, CURRENT_TOTAL),)),
+    # MPC includes finance leases in the debt note. DebtCurrent is a duplicate.
+    "MPC": ((DUE, INCLUSIVE), (((DUE,), (CURRENT_TOTAL,)),), ()),
+    # DPZ discloses both lease amounts inside the respective debt lines.
+    "DPZ": ((DUE, INCLUSIVE), (((LEASE,), (LC, LN)),), ((LC, DUE), (LN, INCLUSIVE))),
+    # PH balance sheet combines notes payable and current maturities.
+    # Finance leases already form part of total long-term debt.
+    "PH": ((DUE, INCLUSIVE), (((TOTAL,), (CURRENT_TOTAL, INCLUSIVE)),),
+           ((CP, DUE), (CURRENT_TOTAL, DUE))),
     # TYL reports no finance leases. The 2031 convertible is net of issue costs.
     "TYL": ((GROSS,), (((PRINCIPAL,), (GROSS, DISCOUNT)),), ()),
     # AZO separates finance leases from net debt on the balance sheet.
@@ -233,6 +245,9 @@ def _reconcile(symbol, values):
         for part, parent in nested:
             _require(amount(part) <= amount(parent), "COMPONENT_OUTSIDE_SUBTOTAL")
             checked.add(f"INCLUDED_{part}")
+        if symbol == "PH":
+            _require(amount(CP) + amount(CURRENT_TOTAL) <= amount(DUE),
+                     "NOTES_AND_MATURITIES_OUTSIDE_CURRENT")
         if symbol in EXPLICIT_ZERO:
             match(amount(CP), Decimal(0), "EXPLICIT_NO_COMMERCIAL_PAPER")
         gross = subtotal(carrying)
@@ -274,7 +289,9 @@ def _review(directory, facts, issuer, row, session, source):
     from .coverage import instant, ACCESSION
     symbol = row["symbols"][0]
     acc = source["accession"]
-    reviewed_accessions = {"WMT": "0000104169-26-000174", "AZO": "0001104659-26-118791",
+    reviewed_accessions = {"KDP": "0001418135-26-000066", "MPC": "0001510295-26-000071",
+                           "DPZ": "0001286681-26-000040", "PH": "0000076334-26-000172",
+                           "WMT": "0000104169-26-000174", "AZO": "0001104659-26-118791",
                            "TYL": "0000860731-26-000058"}
     if symbol in reviewed_accessions:
         _require(acc == reviewed_accessions[symbol], "NOTE_FILING_MISMATCH")

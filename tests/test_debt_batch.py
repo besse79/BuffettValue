@@ -262,3 +262,27 @@ class FilingBridges(TestCase):
                         _reconcile(ticker, {k: v for k, v in facts.items() if k != tag})
                 with self.assertRaises(ValueError):
                     _reconcile(ticker, facts | {GROSS: facts[GROSS] + 1})
+
+
+class DebtScopes(TestCase):
+    def test_explicit_lease_scope_and_current_components(self):
+        from buffettvalue.debt_batch import LC, LN, LEASE, CP, DUE
+        cases = {
+            "KDP": (29853, {CURRENT_TOTAL: 7270, CURRENT: 2840, NONCURRENT: 21595,
+                            LC: 151, LN: 837, LEASE: 988}),
+            "MPC": (33022, {DUE: 128, CURRENT_TOTAL: 128, INCLUSIVE: 32894}),
+            "DPZ": (4885904, {DUE: 1326786, INCLUSIVE: 3559118, LEASE: 126613,
+                              LC: 7681, LN: 118932}),
+            "PH": (17478, {DUE: 4744, CURRENT_TOTAL: 1906, CP: 2800,
+                           TOTAL: 14640, INCLUSIVE: 12734}),
+        }
+        for ticker, (expected, fields) in cases.items():
+            facts = {k: D(v) for k, v in fields.items()} | {CASH: D(100)}
+            with self.subTest(ticker=ticker):
+                self.assertEqual(_reconcile(ticker, facts)[:2], (expected, expected - 100))
+                for tag in fields:
+                    with self.assertRaises(ValueError):
+                        _reconcile(ticker, {k: v for k, v in facts.items() if k != tag})
+                bad = CP if ticker == "PH" else LEASE if ticker in ("KDP", "DPZ") else DUE
+                with self.assertRaises(ValueError):
+                    _reconcile(ticker, facts | {bad: D(3000)})
