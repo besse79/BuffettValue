@@ -45,6 +45,9 @@ COST = "DeferredFinanceCostsNet"
 UNAMORTIZED = "DebtInstrumentUnamortizedDiscountPremiumNet"
 OFFSET = "DebtInstrumentUnamortizedDiscount"
 REVIEWED = {
+    # GWW 0000277135-26-000090, debt note. Commercial paper (225m)
+    # is part of "commercial paper and other" (227m), not incremental.
+    "GWW": ((TOTAL,), (((TOTAL,), (CURRENT, NONCURRENT)),), ((CP, CURRENT),)),
     # Balance sheet, debt note and principal bridge for these pinned filings.
     "PNR": ((TOTAL,), (((TOTAL,), (NONCURRENT,)), ((PRINCIPAL,), (TOTAL, ISSUE_COSTS))), ()),
     "MGM": ((TOTAL, LEASE), (
@@ -208,6 +211,9 @@ def _reconcile(symbol, values):
         checked.add(label)
 
     if policy == "reviewed":
+        if symbol == "GWW":
+            _require((amount(CP), amount(CURRENT), amount(NONCURRENT), amount(TOTAL)) ==
+                     (225000000, 227000000, 2458000000, 2685000000), "GWW_NOTE_MISMATCH")
         carrying, equations, nested = REVIEWED[symbol]
 
         def subtotal(tags):
@@ -260,6 +266,9 @@ def _review(directory, facts, issuer, row, session, source):
     from .coverage import instant, ACCESSION
     symbol = row["symbols"][0]
     acc = source["accession"]
+    if symbol == "GWW":
+        _require(acc == "0000277135-26-000090" and source["report"] == "2026-09-30",
+                 "GWW_FILING_MISMATCH")
     filing = issuer["timeline"].get(acc)
     end = source["report"]
     accepted = instant(source["accepted"])
