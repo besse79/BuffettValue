@@ -45,6 +45,13 @@ COST = "DeferredFinanceCostsNet"
 UNAMORTIZED = "DebtInstrumentUnamortizedDiscountPremiumNet"
 OFFSET = "DebtInstrumentUnamortizedDiscount"
 REVIEWED = {
+    # Balance sheet, debt note and principal bridge for these pinned filings.
+    "PNR": ((TOTAL,), (((TOTAL,), (NONCURRENT,)), ((PRINCIPAL,), (TOTAL, ISSUE_COSTS))), ()),
+    "MGM": ((TOTAL, LEASE), (
+        ((TOTAL,), (NONCURRENT,)), ((PRINCIPAL,), (TOTAL, DISCOUNT)), ((LEASE,), (LC, LN))), ()),
+    "ETN": ((TOTAL, SHORT), (((TOTAL,), (DUE, INCLUSIVE)),), ()),
+    "CRH": ((TOTAL, SHORT, LC, LN), (
+        ((TOTAL,), (CURRENT, NONCURRENT)), ((CURRENT_TOTAL,), (CURRENT, SHORT))), ()),
     "AVGO": ((TOTAL,), (
         ((TOTAL,), (CURRENT, NONCURRENT)), ((CURRENT,), (CURRENT_TOTAL,)), ((NONCURRENT,), (INCLUSIVE,)),
         ((PRINCIPAL,), (GROSS,)), ((GROSS, DISCOUNT), (TOTAL,))), ()),
