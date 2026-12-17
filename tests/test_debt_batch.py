@@ -225,3 +225,19 @@ class AdditionalStatementTests(TestCase):
                 for extra in ({TOTAL: D(51)}, {BANK: D(1)}):
                     with self.assertRaises(ValueError):
                         _reconcile(symbol, {**sample, **extra})
+
+
+class GraingerNote(TestCase):
+    def test_paper_is_already_in_current_maturities(self):
+        amounts = {CASH: D(768000000), CURRENT: D(227000000), NONCURRENT: D(2458000000),
+                   TOTAL: D(2685000000), "CommercialPaper": D(225000000)}
+        gross, net, checks = _reconcile("GWW", amounts)
+        self.assertEqual((gross, net), (2685000000, 1917000000))
+        self.assertIn("INCLUDED_CommercialPaper", checks)
+        for tag in amounts:
+            with self.assertRaises(ValueError):
+                _reconcile("GWW", {k: v for k, v in amounts.items() if k != tag})
+        with self.assertRaises(ValueError):
+            _reconcile("GWW", amounts | {"CommercialPaper": D(224000000)})
+        with self.assertRaises(ValueError):
+            _reconcile("GWW", amounts | {"FinanceLeaseLiability": D(1)})
