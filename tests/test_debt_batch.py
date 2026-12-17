@@ -202,3 +202,26 @@ class BatchTests(TestCase):
             AGGREGATE_REVIEWS["CCL"] = digest()
             with self.assertRaises(ValueError):
                 _status(row, allow_aggregate=True)
+
+
+class AdditionalStatementTests(TestCase):
+    def test_pinned_debt_bridges(self):
+        from buffettvalue.debt_batch import LC, LN, LEASE, DUE
+        for symbol, gross, facts in [
+            ("PNR", 50, {TOTAL: 50, NONCURRENT: 50, PRINCIPAL: 52, ISSUE_COSTS: 2}),
+            ("MGM", 58, {TOTAL: 50, NONCURRENT: 50, PRINCIPAL: 52, DISCOUNT: 2,
+                         LEASE: 8, LC: 3, LN: 5}),
+            ("ETN", 55, {TOTAL: 50, SHORT: 5, DUE: 6, INCLUSIVE: 44}),
+            ("CRH", 63, {TOTAL: 50, SHORT: 5, CURRENT: 6, NONCURRENT: 44,
+                         CURRENT_TOTAL: 11, LC: 3, LN: 5}),
+        ]:
+            with self.subTest(symbol=symbol):
+                sample = {k: D(v) for k, v in facts.items()}
+                sample[CASH] = D(12)
+                self.assertEqual(_reconcile(symbol, sample)[:2], (gross, gross - 12))
+                for tag in sample:
+                    with self.assertRaises(ValueError):
+                        _reconcile(symbol, {k: v for k, v in sample.items() if k != tag})
+                for extra in ({TOTAL: D(51)}, {BANK: D(1)}):
+                    with self.assertRaises(ValueError):
+                        _reconcile(symbol, {**sample, **extra})
