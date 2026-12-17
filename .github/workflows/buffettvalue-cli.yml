@@ -1,6 +1,7 @@
 name: BuffettValue offline DCF CLI
 on:
   push:
+    branches: [main]
     paths:
       - 'buffettvalue/**'
       - 'tests/**'
@@ -16,6 +17,10 @@ on:
       - 'requirements-api.txt'
       - 'web/**'
       - '.github/workflows/buffettvalue-cli.yml'
+  workflow_dispatch:
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
@@ -31,6 +36,5 @@ jobs:
           node-version: '22'
       - run: python -m pip install -r requirements-api.txt
       - run: python -m unittest discover -s tests -v
-      - run: python -m unittest discover -s tests -p test_cli.py -v
       - run: npm install --prefix web
       - run: npm run build --prefix web
