@@ -174,6 +174,12 @@ def _next_execution_bar(signal, *, cycle_at, market_reader):
     if not sessions:
         return None, None
     first_day = sessions[0]
+    # The next completed exchange session expires a BUY even if the vendor
+    # never publishes the first bar. A holiday or an open session does not.
+    cycle_day = cycle_at.astimezone(timezone.utc).date()
+    if expected_sessions(signal["mic"].upper(), first_day + timedelta(days=1),
+                         cycle_day, as_of=cycle_at):
+        raise ValueError("FIRST_POST_SIGNAL_SESSION_STALE_NO_BACKFILL")
     doc = market_reader(signal["instrument_id"], currency=signal["currency"],
                         mic=signal["mic"].upper(), start=first_day, end=first_day,
                         as_of=cycle_at)
@@ -423,13 +429,6 @@ def run_daily_paper_cycle(report, *, ledger: PostgresPaperLedger, cycle_at,
                                           "reason": "NO_POST_SIGNAL_SESSION_AVAILABLE"})
                 continue
             execution_at = cycle_at
-            quote_day = date.fromisoformat(quote["date"])
-            if quote_day < cycle_day and expected_sessions(
-                    candidate["mic"].upper(), quote_day + timedelta(days=1), cycle_day, as_of=cycle_at):
-                reason = "FIRST_POST_SIGNAL_SESSION_STALE_NO_BACKFILL"
-                _set_signal_status(connection, account_id, signal_key, "REJECTED", reason)
-                result["rejected"].append({"signal_key": signal_key, "reason": reason})
-                continue
             intrinsic = Decimal(str(candidate["dcf_intrinsic_value"]))
             price = Decimal(str(quote["close"]))
             margin = (intrinsic - price) / intrinsic if intrinsic > 0 else Decimal("-1")
