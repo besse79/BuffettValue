@@ -42,7 +42,10 @@ class PostgresPaperCycleTests(unittest.TestCase):
     def test_delayed_observation_usd_and_dated_fx(self):
         self._exercise(False, "USD")
 
-    def _exercise(self, delayed, currency="EUR"):
+    def test_expired_buy_without_first_bar_is_not_kept_pending(self):
+        self._exercise(True, publish=False)
+
+    def _exercise(self, delayed, currency="EUR", *, publish=True):
         import psycopg
         from buffettvalue.paper_portfolio import PostgresPaperLedger
 
@@ -156,12 +159,15 @@ class PostgresPaperCycleTests(unittest.TestCase):
         self.assertEqual(pending_state["recent_signals"][0]["status"], "PENDING")
         self.assertEqual(pending_state["trade_count"], 0)
         self.assertEqual(second["paper_runner"]["cycle"]["status"], "DUPLICATE")
-        bar_available["enabled"] = True
+        bar_available["enabled"] = publish
         if delayed:
             retry = run_pipeline(datetime.fromisoformat("2026-12-04T14:10:00+00:00"))
             self.assertEqual(retry["paper_runner"]["cycle"]["rejected"][0]["reason"],
                              "FIRST_POST_SIGNAL_SESSION_STALE_NO_BACKFILL")
-            self.assertEqual(ledger.read_status(account)["trade_count"],0)
+            status = ledger.read_status(account)
+            self.assertEqual(status["trade_count"], 0)
+            self.assertEqual(status["recent_signals"][0]["status"], "REJECTED")
+            self.assertEqual(retry["paper_runner"]["cycle"]["pending"], [])
             connection.rollback()
             return
         ledger.mark_to_market(account_id=account, valuation_date="2026-12-02",
@@ -190,3 +196,22 @@ class PostgresPaperCycleTests(unittest.TestCase):
             cur.execute("SELECT cash FROM bv_paper_account WHERE account_id=%s", (account,))
             self.assertGreater(float(cur.fetchone()[0]), 0)
         connection.rollback()
+
+
+class BuyExpiryCalendar(unittest.TestCase):
+    def test_weekend_does_not_replace_an_exchange_close(self):
+        from buffettvalue.paper_cycle import _next_execution_bar
+
+        signal = dict(signal_market_date="2026-12-17", mic="XNAS",
+                      instrument_id="research", currency="USD")
+
+        def missing(*args, **kwargs):
+            self.assertEqual(kwargs["start"].isoformat(), "2026-12-18")
+            raise LookupError("unpublished")
+
+        for at in ("2026-12-20T14:10:00+00:00", "2026-12-21T20:59:59+00:00"):
+            with self.assertRaisesRegex(LookupError, "unpublished"):
+                _next_execution_bar(signal, cycle_at=datetime.fromisoformat(at), market_reader=missing)
+        with self.assertRaisesRegex(ValueError, "FIRST_POST_SIGNAL_SESSION_STALE_NO_BACKFILL"):
+            _next_execution_bar(signal, cycle_at=datetime.fromisoformat("2026-12-21T21:00:00+00:00"),
+                                market_reader=missing)
