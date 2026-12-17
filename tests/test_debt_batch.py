@@ -241,3 +241,24 @@ class GraingerNote(TestCase):
             _reconcile("GWW", amounts | {"CommercialPaper": D(224000000)})
         with self.assertRaises(ValueError):
             _reconcile("GWW", amounts | {"FinanceLeaseLiability": D(1)})
+
+
+class FilingBridges(TestCase):
+    def test_book_values_and_lease_scope(self):
+        from buffettvalue.debt_batch import LC, LN, LEASE
+        cases = {
+            "TYL": (1410110, {PRINCIPAL: 1437500, GROSS: 1410110, DISCOUNT: 27390}),
+            "AZO": (9495648, {PRINCIPAL: 9125000, GROSS: 9125000, DISCOUNT: 46680,
+                              NONCURRENT: 9078320, LEASE: 417328, LC: 114873, LN: 302455}),
+            "WMT": (64292, {GROSS: 45183, SHORT: 12277, LC: 893, LN: 5939,
+                            CURRENT: 3221, NONCURRENT: 41962}),
+        }
+        for ticker, (expected, fields) in cases.items():
+            facts = {k: D(v) for k, v in fields.items()} | {CASH: D(100)}
+            with self.subTest(ticker=ticker):
+                self.assertEqual(_reconcile(ticker, facts)[:2], (expected, expected - 100))
+                for tag in fields:
+                    with self.assertRaises(ValueError):
+                        _reconcile(ticker, {k: v for k, v in facts.items() if k != tag})
+                with self.assertRaises(ValueError):
+                    _reconcile(ticker, facts | {GROSS: facts[GROSS] + 1})

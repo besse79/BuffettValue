@@ -45,6 +45,14 @@ COST = "DeferredFinanceCostsNet"
 UNAMORTIZED = "DebtInstrumentUnamortizedDiscountPremiumNet"
 OFFSET = "DebtInstrumentUnamortizedDiscount"
 REVIEWED = {
+    # TYL reports no finance leases. The 2031 convertible is net of issue costs.
+    "TYL": ((GROSS,), (((PRINCIPAL,), (GROSS, DISCOUNT)),), ()),
+    # AZO separates finance leases from net debt on the balance sheet.
+    "AZO": ((NONCURRENT, LEASE), (
+        ((LEASE,), (LC, LN)), ((GROSS,), (PRINCIPAL,)), ((GROSS,), (NONCURRENT, DISCOUNT))), ()),
+    # WMT labels only the long-term roll-forward with the combined debt tag.
+    # Short-term borrowings and both finance lease lines sit outside that table.
+    "WMT": ((GROSS, SHORT, LC, LN), (((GROSS,), (CURRENT, NONCURRENT)),), ()),
     # GWW 0000277135-26-000090, debt note. Commercial paper (225m)
     # is part of "commercial paper and other" (227m), not incremental.
     "GWW": ((TOTAL,), (((TOTAL,), (CURRENT, NONCURRENT)),), ((CP, CURRENT),)),
@@ -266,6 +274,10 @@ def _review(directory, facts, issuer, row, session, source):
     from .coverage import instant, ACCESSION
     symbol = row["symbols"][0]
     acc = source["accession"]
+    reviewed_accessions = {"WMT": "0000104169-26-000174", "AZO": "0001104659-26-118791",
+                           "TYL": "0000860731-26-000058"}
+    if symbol in reviewed_accessions:
+        _require(acc == reviewed_accessions[symbol], "NOTE_FILING_MISMATCH")
     if symbol == "GWW":
         _require(acc == "0000277135-26-000090" and source["report"] == "2026-09-30",
                  "GWW_FILING_MISMATCH")
