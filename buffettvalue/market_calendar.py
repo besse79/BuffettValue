@@ -7,6 +7,22 @@ MIC_CALENDARS = {
 }
 
 
+def identity_bound_date(value):
+    """Normalize an MKD date or timezone-aware validity timestamp to its date."""
+    if not isinstance(value, str) or not value:
+        raise ValueError("identity validity bound is required")
+    try:
+        return date.fromisoformat(value)
+    except ValueError:
+        try:
+            instant = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        except ValueError as exc:
+            raise ValueError("invalid identity validity bound") from exc
+        if instant.tzinfo is None or instant.utcoffset() is None:
+            raise ValueError("identity validity timestamp must have a timezone")
+        return instant.date()
+
+
 def identity_contains(day, valid_from, valid_to):
     """MKD identity periods are [valid_from, valid_to); missing start fails closed."""
     if type(day) is not date or type(valid_from) is not date:
