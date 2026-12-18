@@ -45,6 +45,12 @@ COST = "DeferredFinanceCostsNet"
 UNAMORTIZED = "DebtInstrumentUnamortizedDiscountPremiumNet"
 OFFSET = "DebtInstrumentUnamortizedDiscount"
 REVIEWED = {
+    # COST and CRM report lease liabilities separately from debt.
+    "COST": ((CURRENT, NONCURRENT, LEASE), (((LEASE,), (LC, LN)),), ()),
+    "CRM": ((TOTAL, LEASE), (((TOTAL,), (CURRENT, NONCURRENT)),), ()),
+    # FISV's debt table already includes financing leases. The current
+    # total is duplicated. CASY includes leases in the maturity schedule.
+    "FISV": ((DUE, INCLUSIVE), (((DUE,), (CURRENT_TOTAL,)),), ()),
     # KDP classifies both lease liabilities in other liabilities. Current
     # debt already includes the current maturities of long-term obligations.
     "KDP": ((CURRENT_TOTAL, NONCURRENT, LEASE),
@@ -156,6 +162,7 @@ REVIEWED = {
     "CCL": ((FULL,), (
         ((FULL,), (CURRENT, NONCURRENT)), ((TOTAL,), (GROSS,)), ((GROSS,), (FULL, COST))), ()),
 }
+POLICIES["CASY"] = "casy"
 POLICIES.update(dict.fromkeys(REVIEWED, "reviewed"))
 POLICIES.update(dict.fromkeys(("COHR", "SNPS", "FIX", "SBAC", "TDY", "EQT", "VRT"),
                               "maturities"))
@@ -230,7 +237,11 @@ def _reconcile(symbol, values):
         _require(a == b, label)
         checked.add(label)
 
-    if policy == "reviewed":
+    if policy == "casy":
+        gross = amount(CURRENT) + amount(NONCURRENT)
+        match(gross, Decimal(2431527000), "CARRYING_SPLIT")
+        match(amount(LEASE), Decimal(114494000), "INCLUDED_FINANCE_LEASE")
+    elif policy == "reviewed":
         if symbol == "GWW":
             _require((amount(CP), amount(CURRENT), amount(NONCURRENT), amount(TOTAL)) ==
                      (225000000, 227000000, 2458000000, 2685000000), "GWW_NOTE_MISMATCH")
@@ -245,6 +256,12 @@ def _reconcile(symbol, values):
         for part, parent in nested:
             _require(amount(part) <= amount(parent), "COMPONENT_OUTSIDE_SUBTOTAL")
             checked.add(f"INCLUDED_{part}")
+        # Dollar amounts from the accession-bound financing tables.
+        if symbol == "COST":
+            match(amount(PRINCIPAL), amount(CURRENT) + amount(NONCURRENT) + Decimal(13000000),
+                  "UNAMORTIZED_COSTS")
+        if symbol == "CRM":
+            match(amount(PRINCIPAL), amount(TOTAL) + Decimal(205000000), "FACE_TO_BOOK")
         if symbol == "PH":
             _require(amount(CP) + amount(CURRENT_TOTAL) <= amount(DUE),
                      "NOTES_AND_MATURITIES_OUTSIDE_CURRENT")
@@ -293,6 +310,7 @@ def _review(directory, facts, issuer, row, session, source):
                            "DPZ": "0001286681-26-000040", "PH": "0000076334-26-000172",
                            "WMT": "0000104169-26-000174", "AZO": "0001104659-26-118791",
                            "TYL": "0000860731-26-000058"}
+    reviewed_accessions.update({'COST': '0000909832-26-000093', 'CRM': '0001108524-26-000260', 'CASY': '0000726958-26-000094', 'FISV': '0000798354-26-000042'})
     if symbol in reviewed_accessions:
         _require(acc == reviewed_accessions[symbol], "NOTE_FILING_MISMATCH")
     if symbol == "GWW":
@@ -323,7 +341,7 @@ def _review(directory, facts, issuer, row, session, source):
         tags.add(ISSUE_COSTS)
     if symbol in ("DELL", "INTU", "TEL"):
         tags.add(DISCOUNT)
-    if symbol in ("DELL", "INTU"):
+    if symbol in ("DELL", "INTU", "CRM", "COST"):
         tags.add(PRINCIPAL)
     values, context, refs = _values(raw, source, tags, signed_discount=symbol == "AVGO")
     facts_doc = _document(facts, issuer)

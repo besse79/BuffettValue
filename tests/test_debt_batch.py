@@ -286,3 +286,33 @@ class DebtScopes(TestCase):
                 bad = CP if ticker == "PH" else LEASE if ticker in ("KDP", "DPZ") else DUE
                 with self.assertRaises(ValueError):
                     _reconcile(ticker, facts | {bad: D(3000)})
+
+
+class FilingQualification(TestCase):
+    def test_components_and_cash(self):
+        from buffettvalue.debt_batch import LC, LN, LEASE, DUE
+        cases = {
+            "COST": (7575, {CURRENT: 2248, NONCURRENT: 3914, LEASE: 1413, LC: 94, LN: 1319, PRINCIPAL: 6175}),
+            "CASY": (2431527, {CURRENT: 107670, NONCURRENT: 2323857, LEASE: 114494}),
+            "CRM": (39855, {CURRENT: 0, NONCURRENT: 39295, LEASE: 560, TOTAL: 39295, PRINCIPAL: 39500}),
+            "FISV": (27063, {DUE: 1254, CURRENT_TOTAL: 1254, INCLUSIVE: 25809}),
+        }
+        for ticker, (gross, parts) in cases.items():
+            factor = 1000 if ticker == "CASY" else 1000000
+            values = {k: D(v * factor) for k, v in parts.items()} | {CASH: D(100)}
+            with self.subTest(ticker=ticker):
+                self.assertEqual(_reconcile(ticker, values)[:2], (gross * factor, gross * factor - 100))
+                for tag in values:
+                    with self.assertRaises(ValueError):
+                        _reconcile(ticker, {k: v for k, v in values.items() if k != tag})
+
+    def test_tasks_refuse_drift(self):
+        from buffettvalue.priority_review import qualification
+        row = dict(cik=1, symbols=["A"], quote={"close": 10}, quality=6, scenarios=None,
+                   blockers=["SHARES_MISSING"], paper_eligible=False, companyfacts_sha256="a")
+        study = dict(session="2026-12-11", years=5, scenarios=[], policy="ACCEPTANCE_ONLY",
+                     issuers=[row], signal_generated=False, paper_eligible=False)
+        self.assertEqual(qualification(study, study)["actions"], {"CHECK_SHARES_MISSING": 1})
+        for patch in (dict(quality=4), dict(quote=None), dict(paper_eligible=True)):
+            with self.assertRaises(ValueError):
+                qualification(study, dict(study, issuers=[row | patch]))
