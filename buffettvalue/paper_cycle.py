@@ -9,7 +9,7 @@ from decimal import Decimal
 from hashlib import sha256
 import json
 
-from .market_calendar import expected_sessions, identity_contains
+from .market_calendar import expected_sessions, identity_contains, identity_bound_date
 from .paper_portfolio import (
     INITIAL_CASH_EUR, MAX_POSITIONS, MAX_POSITION_EQUITY_FRACTION,
     MAX_TRADE_RISK_FRACTION, PostgresPaperLedger, size_long_position,
@@ -70,13 +70,21 @@ def _quote_for_day(doc, *, signal, signal_market_date, instrument_id, symbol,
             or doc.get("point_in_time_verified") is not False):
         raise ValueError("MKD_OBSERVATION_PROVENANCE_INVALID")
     identity = doc.get("instrument_identity")
+    # MKD returns timezone-aware validity instants, whereas the scanner
+    # stores calendar dates. Compare the same [start, end) bounds on both paths.
+    try:
+        start = identity_bound_date(identity.get("valid_from")).isoformat()
+        end = (identity_bound_date(identity["valid_to"]).isoformat()
+               if identity.get("valid_to") is not None else None)
+    except (ValueError, AttributeError):
+        raise ValueError("MKD_CURRENT_IDENTITY_MISMATCH") from None
     if (not isinstance(identity, dict) or identity.get("instrument_id") != instrument_id
             or identity.get("symbol", "").upper() != symbol.upper()
             or identity.get("mic", "").upper() != mic.upper()
             or identity.get("currency") != currency
             or identity.get("provider", "").lower() != "yahoo"
-            or identity.get("valid_from") != identity_valid_from
-            or identity.get("valid_to") != identity_valid_to):
+            or start != identity_valid_from
+            or end != identity_valid_to):
         raise ValueError("MKD_CURRENT_IDENTITY_MISMATCH")
     day = date.fromisoformat(expected_day)
     valid_from = date.fromisoformat(identity_valid_from)

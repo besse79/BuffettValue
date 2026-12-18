@@ -7,7 +7,7 @@ import os
 
 from .fundamentals import fundamental_quality
 from .mkd_observations import observed_history
-from .market_calendar import expected_sessions, identity_contains
+from .market_calendar import expected_sessions, identity_contains, identity_bound_date as _identity_bound_date
 from .sec import net_debt as sec_net_debt, summarize as sec_summary
 from .sec_download import fetch_companyfacts, validate_user_agent
 from .valuation import evaluate_dcf_scenarios
@@ -15,21 +15,6 @@ from .valuation import evaluate_dcf_scenarios
 MAX_DCF_FCF_AGE_DAYS = 550
 MAX_DCF_SHARES_AGE_DAYS = 550
 
-
-def _identity_bound_date(value):
-    """Normalize an MKD date or timezone-aware validity timestamp to its date."""
-    if not isinstance(value, str) or not value:
-        raise ValueError("identity validity bound is required")
-    try:
-        return date.fromisoformat(value)
-    except ValueError:
-        try:
-            instant = datetime.fromisoformat(value.replace("Z", "+00:00"))
-        except ValueError as exc:
-            raise ValueError("invalid identity validity bound") from exc
-        if instant.tzinfo is None or instant.utcoffset() is None:
-            raise ValueError("identity validity timestamp must have a timezone")
-        return instant.date()
 
 
 def _daily_dcf_evaluation(document, *, quality, cutoff, signal_at, price_day,

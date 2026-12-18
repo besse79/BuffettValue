@@ -119,7 +119,7 @@ class PostgresPaperCycleTests(unittest.TestCase):
                               "ingested_at": f"{pub}T13:00:01.050Z",
                               "observed_at": f"{pub}T13:00:01Z"})
             identity = {"instrument_id": instrument, "symbol": "TEST", "mic": "XNAS",
-                        "currency": currency, "provider": "yahoo", "valid_from": "2020-01-01",
+                        "currency": currency, "provider": "yahoo", "valid_from": "2020-01-01T22:39:03.492112+01:00",
                         "valid_to": None}
             return {"instrument_id": instrument, "paper_eligible": False,
                     "point_in_time_verified": False, "instrument_identity": identity,
@@ -215,3 +215,27 @@ class BuyExpiryCalendar(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "FIRST_POST_SIGNAL_SESSION_STALE_NO_BACKFILL"):
             _next_execution_bar(signal, cycle_at=datetime.fromisoformat("2026-12-21T21:00:00+00:00"),
                                 market_reader=missing)
+
+
+class ValidityBounds(unittest.TestCase):
+    def test_calendar_dates_and_offsets(self):
+        from buffettvalue.market_calendar import identity_bound_date
+        for raw in ("2026-11-27", "2026-11-27T22:39:03.492112+01:00", "2026-11-27T00:01:00+02:00"):
+            self.assertEqual(identity_bound_date(raw).isoformat(), "2026-11-27")
+        for raw in (None, "", "2026-11-27T12:00:00", "invalid"):
+            with self.assertRaises(ValueError):
+                identity_bound_date(raw)
+
+    def test_changed_bound_or_listing_still_rejected(self):
+        from buffettvalue.paper_cycle import _quote_for_day
+        identity = dict(instrument_id="x", symbol="ADBE", mic="XNAS", currency="USD",
+                        provider="yahoo", valid_from="2026-11-27T22:39:03+01:00", valid_to=None)
+        for change in (dict(valid_from="2026-11-28"), dict(valid_to="2027-01-01T10:00:00Z"),
+                       dict(symbol="OTHER"), dict(mic="XNYS"), dict(valid_to="")):
+            doc = dict(instrument_id="x", instrument_identity=identity | change,
+                       paper_eligible=False, point_in_time_verified=False, items=[])
+            with self.assertRaisesRegex(ValueError, "MKD_CURRENT_IDENTITY_MISMATCH"):
+                _quote_for_day(doc, signal=None, signal_market_date="2026-12-16", instrument_id="x",
+                               symbol="ADBE", mic="XNAS", currency="USD", identity_valid_from="2026-11-27",
+                               identity_valid_to=None, expected_day="2026-12-17",
+                               as_of=datetime.fromisoformat("2026-12-18T14:10:00Z"))
