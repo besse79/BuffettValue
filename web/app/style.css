@@ -9,3 +9,4 @@
 .research-grid dt{color:#41526a;font-size:.92em}
 .research-grid dd{margin:4px 0 0;font-weight:600}
 .coverage .fields,.coverage .metrics{grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr))}
+.ledger article{overflow-wrap:anywhere;margin:10px 0}.ledger p{margin:8px 0}.ledger summary{cursor:pointer}
