@@ -316,3 +316,24 @@ class FilingQualification(TestCase):
         for patch in (dict(quality=4), dict(quote=None), dict(paper_eligible=True)):
             with self.assertRaises(ValueError):
                 qualification(study, dict(study, issuers=[row | patch]))
+
+
+class DebtCoverageWeekend(TestCase):
+    def test_inclusions_and_missing_components(self):
+        from buffettvalue.debt_batch import LC, LN, LEASE, DUE
+        cases = {
+            "CSGP": (10020, {NONCURRENT: 9940, TOTAL: 10000, DISCOUNT: 60, LEASE: 80, LC: 60, LN: 20}),
+            "WDC": (7890, {CURRENT: 7890, PRINCIPAL: 7910, DISCOUNT: 20}),
+            "AMT": (375787, {CURRENT: 53635, DUE: 53635, INCLUSIVE: 322152, LEASE: 142}),
+            "TRGP": (198445, {TOTAL: 198445, INCLUSIVE: 192820, ISSUE_COSTS: 1244, PRINCIPAL: 187218,
+                              LEASE: 7961, LC: 1115, LN: 6846}),
+        }
+        for ticker, (gross, parts) in cases.items():
+            facts = {k: D(v * 100000) for k, v in parts.items()} | {CASH: D(100)}
+            with self.subTest(ticker=ticker):
+                self.assertEqual(_reconcile(ticker, facts)[:2], (gross * 100000, gross * 100000 - 100))
+                for tag in parts:
+                    with self.assertRaises(ValueError):
+                        _reconcile(ticker, {k: v for k, v in facts.items() if k != tag})
+                    with self.assertRaises(ValueError):
+                        _reconcile(ticker, facts | {tag: facts[tag] + 1})

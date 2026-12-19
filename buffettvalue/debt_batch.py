@@ -45,6 +45,16 @@ COST = "DeferredFinanceCostsNet"
 UNAMORTIZED = "DebtInstrumentUnamortizedDiscountPremiumNet"
 OFFSET = "DebtInstrumentUnamortizedDiscount"
 REVIEWED = {
+    # WDC's entire remaining debt matures within the year.
+    "WDC": ((CURRENT,), (((PRINCIPAL,), (CURRENT, DISCOUNT)),), ()),
+    # CSGP presents lease obligations separately from net senior notes.
+    "CSGP": ((NONCURRENT, LEASE), (
+        ((LEASE,), (LC, LN)), ((TOTAL,), (NONCURRENT, DISCOUNT))), ()),
+    # AMT includes leases in the total before deducting the current portion.
+    "AMT": ((DUE, INCLUSIVE), (((DUE,), (CURRENT,)),), ()),
+    # TRGP includes current and noncurrent finance leases in total debt.
+    "TRGP": ((TOTAL,), (
+        ((LEASE,), (LC, LN)), ((INCLUSIVE, ISSUE_COSTS), (PRINCIPAL, LN))), ()),
     # COST and CRM report lease liabilities separately from debt.
     "COST": ((CURRENT, NONCURRENT, LEASE), (((LEASE,), (LC, LN)),), ()),
     "CRM": ((TOTAL, LEASE), (((TOTAL,), (CURRENT, NONCURRENT)),), ()),
@@ -262,6 +272,12 @@ def _reconcile(symbol, values):
                   "UNAMORTIZED_COSTS")
         if symbol == "CRM":
             match(amount(PRINCIPAL), amount(TOTAL) + Decimal(205000000), "FACE_TO_BOOK")
+        if symbol == "AMT":
+            match(amount(DUE) + amount(INCLUSIVE), Decimal(37578700000), "NOTE_TOTAL")
+            match(amount(LEASE), Decimal(14200000), "INCLUDED_FINANCE_LEASE")
+        if symbol == "TRGP":
+            # 451m securitization outstanding plus current finance leases.
+            match(amount(TOTAL), amount(INCLUSIVE) + amount(LC) + Decimal(451000000), "CURRENT_SPLIT")
         if symbol == "PH":
             _require(amount(CP) + amount(CURRENT_TOTAL) <= amount(DUE),
                      "NOTES_AND_MATURITIES_OUTSIDE_CURRENT")
@@ -311,6 +327,12 @@ def _review(directory, facts, issuer, row, session, source):
                            "WMT": "0000104169-26-000174", "AZO": "0001104659-26-118791",
                            "TYL": "0000860731-26-000058"}
     reviewed_accessions.update({'COST': '0000909832-26-000093', 'CRM': '0001108524-26-000260', 'CASY': '0000726958-26-000094', 'FISV': '0000798354-26-000042'})
+    reviewed_accessions.update({
+        "AMT": "0001053507-26-000157",
+        "TRGP": "0001193125-26-449541",
+        "CSGP": "0001057352-26-000083",
+        "WDC": "0001628280-26-066933",
+    })
     if symbol in reviewed_accessions:
         _require(acc == reviewed_accessions[symbol], "NOTE_FILING_MISMATCH")
     if symbol == "GWW":
