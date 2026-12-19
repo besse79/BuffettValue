@@ -1,4 +1,5 @@
 'use client';
+import Ledger from './ledger.jsx';
 import Coverage from './coverage';
 import {useEffect,useState} from 'react';
 
@@ -201,12 +202,12 @@ export default function Page(){
         </p>
         <p>Ordres réels désactivés · consultation en lecture seule</p>
         <p>Transactions enregistrées · {paperStatus.trade_count ?? '—'}</p>
+        <Ledger status={paperStatus}/>
         {(paperStatus.recent_cycles||[]).slice(0,5).map(c=><article key={c.cycle_date}>
           <strong>{c.cycle_date} · {c.result?.status}</strong>
           <p>{c.result?.candidate_count ?? '—'} candidats · {c.result?.fills?.length ?? '—'} exécutions · {c.result?.pending_count ?? '—'} en attente</p>
           {c.result?.candidate_count===0 && <p>Aucun signal DCF qualifié.</p>}
         </article>)}
-        {(paperStatus.positions||[]).map(p=><p key={p.instrument_id}>{p.instrument_id} · {p.quantity} titres · {p.entry_price} {p.currency}</p>)}
         <ul>{(paperStatus.ineligibility_reasons||[]).map((reason,index)=>
           <li key={index}>{reason}</li>)}</ul>
         <p>{paperStatus.data_notice||'Le moteur de simulation reste inactif.'}</p>
