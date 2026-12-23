@@ -349,9 +349,16 @@ class NoteBridges(TestCase):
     def test_components_and_signs(self):
         from buffettvalue.debt_batch import (
             CP, LC, LN, LEASE, PREMIUM, SWAP, UNAMORTIZED, NOTE_BRIDGES,
+            COMBINED_CASH, EQUIVALENTS, RESTRICTED,
         )
         # All values in USD thousands, retaining the source sign.
         cases = {
+            "AME": (6669387, {CURRENT_TOTAL: 639822, NONCURRENT: 6029565}),
+            "ULTA": (700427, {SHORT: 700427}),
+            "JKHY": (85000, {NONCURRENT: 85000}),
+            "CTSH": (1552000, {SHORT: 0, NONCURRENT: 1552000}),
+            "GEN": (8116000, {CURRENT: 1080000, NONCURRENT: 7036000, TOTAL: 8116000, PRINCIPAL: 8185000, DISCOUNT: 69000}),
+            "WAB": (6379000, {CURRENT: 1714000, NONCURRENT: 4665000, TOTAL: 6379000}),
             "AON": (28041000, {CURRENT_TOTAL: 1722000, NONCURRENT: 26319000}),
             "AMAT": (6544000, {CURRENT: 1199000, SHORT: 1299000, NONCURRENT: 5245000}),
             "MSFT": (106454000, {CURRENT: 4391000, NONCURRENT: 31090000, TOTAL: 35481000,
@@ -368,9 +375,20 @@ class NoteBridges(TestCase):
         }
         self.assertEqual(set(cases), set(NOTE_BRIDGES))
         for symbol, (gross, parts) in cases.items():
-            facts = {k: D(v * 1000) for k, v in parts.items()} | {CASH: D(99)}
+            cash = {"GEN": 583000000, "WAB": 478000000}.get(symbol, 99)
+            if symbol == "GEN":
+                parts.update({COMBINED_CASH: 589000, RESTRICTED: 6000, "Cash": 420000,
+                              EQUIVALENTS: 163000})
+            if symbol == "WAB":
+                parts.update({COMBINED_CASH: 489000, RESTRICTED: 11000})
+            facts = {k: D(v * 1000) for k, v in parts.items()}
+            if symbol not in ("GEN", "WAB"):
+                facts[CASH] = D(cash)
+            else:
+                with self.assertRaises(ValueError):
+                    _reconcile(symbol, facts | {CASH: D(cash)})
             with self.subTest(symbol=symbol):
-                self.assertEqual(_reconcile(symbol, facts)[:2], (gross * 1000, gross * 1000 - 99))
+                self.assertEqual(_reconcile(symbol, facts)[:2], (gross * 1000, gross * 1000 - cash))
                 with self.assertRaises(ValueError):
                     _reconcile(symbol, facts | {"UnaccountedDebt": D(1)})
                 for tag in parts:

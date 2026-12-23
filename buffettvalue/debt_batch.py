@@ -50,7 +50,34 @@ OFFSET = "DebtInstrumentUnamortizedDiscount"
 SWAP = "HedgedLiabilityFairValueHedgeCumulativeIncreaseDecrease"
 PREMIUM = "msft:PremiumOnDebtExchange1"
 NEGATIVE_TAGS = {"AVGO": {DISCOUNT}, "ZTS": {UNAMORTIZED, SWAP}}
+COMBINED_CASH = "CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents"
+RESTRICTED = "RestrictedCash"
+EQUIVALENTS = "CashEquivalentsAtCarryingValue"
 NOTE_BRIDGES = {
+    "AME": ("0001037868-26-000196", (
+        ("CURRENT_TOTAL_BALANCE", (CURRENT_TOTAL,), (), (639822,)),
+        ("NONCURRENT_BALANCE", (NONCURRENT,), (), (6029565,)),
+    )),
+    "ULTA": ("0001104659-26-134326", (
+        ("LOAN_AND_SPACE_NK", (SHORT,), (), (649000, 51427)),
+    )),
+    "JKHY": ("0000779152-26-000098", (
+        ("NONCURRENT_BALANCE", (NONCURRENT,), (), (85000,)),
+    )),
+    "CTSH": ("0001058290-26-000041", (
+        ("CURRENT_MATURITIES", (SHORT,), (), (0,)),
+        ("REVOLVER_TERM_AND_COSTS", (NONCURRENT,), (), (1000000, 553000, -1000)),
+    )),
+    "GEN": ("0000849399-26-000083", (
+        ("CASH_AND_EQUIVALENTS", ("Cash", EQUIVALENTS), (), (420000, 163000)),
+        ("RESTRICTED_COMPONENT", (RESTRICTED,), (), (6000,)),
+        ("TERM_LOANS_AND_SENIOR_NOTES", (PRINCIPAL,), (), (5735000, 2450000)),
+    )),
+    "WAB": ("0001628280-26-066629", (
+        ("CASH_WITH_RESTRICTIONS", (COMBINED_CASH,), (), (489000,)),
+        ("RESTRICTED_COMPONENT", (RESTRICTED,), (), (11000,)),
+        ("TOTAL_INCLUDING_RECEIVABLES_PROGRAM", (TOTAL,), (), (6379000,)),
+    )),
     "NDSN": ("0000072331-26-000054", (
         ("FEES_DISCOUNT_AND_SWAP", (PRINCIPAL,), (TOTAL,), (12795, 1782, -884)),
         ("SEPARATE_FINANCE_LEASES", (LC, LN), (), (9920, 8758)),
@@ -82,6 +109,13 @@ NOTE_BRIDGES = {
     )),
 }
 REVIEWED = {
+    "AME": ((CURRENT_TOTAL, NONCURRENT), (), ()),
+    "ULTA": ((SHORT,), (), ()),
+    "JKHY": ((NONCURRENT,), (), ()),
+    "CTSH": ((SHORT, NONCURRENT), (), ()),
+    "GEN": ((CURRENT, NONCURRENT), (((TOTAL,), (CURRENT, NONCURRENT)), ((PRINCIPAL,), (TOTAL, DISCOUNT)),
+                                      ((COMBINED_CASH,), ("Cash", EQUIVALENTS, RESTRICTED))), ()),
+    "WAB": ((CURRENT, NONCURRENT), (((TOTAL,), (CURRENT, NONCURRENT)),), ()),
     "NDSN": ((TOTAL, LC, LN), (((TOTAL,), (CURRENT, NONCURRENT, CP)),), ()),
     "PPG": ((CURRENT_TOTAL, NONCURRENT), (((TOTAL, SHORT, LEASE), (CURRENT_TOTAL, NONCURRENT)),), ()),
     "AON": ((CURRENT_TOTAL, NONCURRENT), (), ()),
@@ -279,7 +313,7 @@ def _values(statement, source, tags, *, signed_discount=False, negative_tags=fro
 
 def _reconcile(symbol, values):
     policy = POLICIES[symbol]
-    required = {CASH}
+    required = set()
     checked = set()
 
     def amount(tag):
@@ -365,8 +399,15 @@ def _reconcile(symbol, values):
               "NET_OF_ISSUE_COSTS")
     else:
         raise ValueError("UNREVIEWED_PRESENTATION")
+    if symbol in ("WAB", "GEN"):
+        # Both filings put restricted funds on the same line as available cash.
+        cash = amount(COMBINED_CASH) - amount(RESTRICTED)
+        _require(cash >= 0, "RESTRICTED_ABOVE_TOTAL")
+        checked.add("EXCLUDE_RESTRICTED_CASH")
+    else:
+        cash = amount(CASH)
     _require(required == set(values), "UNEXPLAINED_COMPONENT")
-    return gross, gross-amount(CASH), sorted(checked)
+    return gross, gross-cash, sorted(checked)
 
 
 def _review(directory, facts, issuer, row, session, source):
