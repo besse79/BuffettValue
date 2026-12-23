@@ -159,9 +159,15 @@ class BatchTests(TestCase):
             read(signed_discount=True)
 
     def test_all_statement_rules_require_their_full_set_of_facts(self):
-        from buffettvalue.debt_batch import EXTRA_TAGS, REVIEWED
+        from buffettvalue.debt_batch import EXTRA_TAGS, REVIEWED, NOTE_BRIDGES
         for symbol, (carrying, equations, nested) in REVIEWED.items():
-            self.assertTrue(equations)
+            bridges = NOTE_BRIDGES.get(symbol, (None, ()))[1]
+            self.assertTrue(equations or bridges)
+            for label, left, right, offsets in bridges:
+                self.assertTrue(label and left and offsets)
+                self.assertFalse(set(left) & set(right))
+                self.assertTrue(set(left + right) <= EXTRA_TAGS[symbol])
+                self.assertTrue(all(type(v) is int for v in offsets))
             self.assertTrue(set(carrying) <= EXTRA_TAGS[symbol])
             self.assertNotIn(CASH, EXTRA_TAGS[symbol])
             for left, right in equations:
@@ -337,3 +343,38 @@ class DebtCoverageWeekend(TestCase):
                         _reconcile(ticker, {k: v for k, v in facts.items() if k != tag})
                     with self.assertRaises(ValueError):
                         _reconcile(ticker, facts | {tag: facts[tag] + 1})
+
+
+class NoteBridges(TestCase):
+    def test_components_and_signs(self):
+        from buffettvalue.debt_batch import (
+            CP, LC, LN, LEASE, PREMIUM, SWAP, UNAMORTIZED, NOTE_BRIDGES,
+        )
+        # All values in USD thousands, retaining the source sign.
+        cases = {
+            "AON": (28041000, {CURRENT_TOTAL: 1722000, NONCURRENT: 26319000}),
+            "AMAT": (6544000, {CURRENT: 1199000, SHORT: 1299000, NONCURRENT: 5245000}),
+            "MSFT": (106454000, {CURRENT: 4391000, NONCURRENT: 31090000, TOTAL: 35481000,
+                                  PRINCIPAL: 41269000, DISCOUNT: 1064000,
+                                  PREMIUM: 4720000, LEASE: 70973000}),
+            "PYPL": (13483000, {CURRENT_TOTAL: 2533000, CURRENT: 2333000, NONCURRENT: 10939000,
+                                 LC: 5000, LN: 6000, LEASE: 11000, TOTAL: 13353000}),
+            "NDSN": (1749683, {CURRENT: 10000, CP: 192000, NONCURRENT: 1529005,
+                                TOTAL: 1731005, PRINCIPAL: 1744698, LC: 9920, LN: 8758}),
+            "PPG": (6841000, {SHORT: 4000, LEASE: 6000, TOTAL: 6831000,
+                               CURRENT_TOTAL: 686000, NONCURRENT: 6155000}),
+            "ZTS": (9049000, {CP: 0, CURRENT: 750000, NONCURRENT: 8299000,
+                               PRINCIPAL: 9150000, UNAMORTIZED: -81000, SWAP: -20000}),
+        }
+        self.assertEqual(set(cases), set(NOTE_BRIDGES))
+        for symbol, (gross, parts) in cases.items():
+            facts = {k: D(v * 1000) for k, v in parts.items()} | {CASH: D(99)}
+            with self.subTest(symbol=symbol):
+                self.assertEqual(_reconcile(symbol, facts)[:2], (gross * 1000, gross * 1000 - 99))
+                with self.assertRaises(ValueError):
+                    _reconcile(symbol, facts | {"UnaccountedDebt": D(1)})
+                for tag in parts:
+                    with self.assertRaises(ValueError):
+                        _reconcile(symbol, {k: v for k, v in facts.items() if k != tag})
+                    with self.assertRaises(ValueError):
+                        _reconcile(symbol, facts | {tag: facts[tag] + 1})

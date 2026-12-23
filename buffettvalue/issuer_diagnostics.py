@@ -55,6 +55,8 @@ def _load(directory, digest, policy, session):
 
 # Only these pinned, reviewed statements resolve a face-to-carrying mismatch.
 AGGREGATE_REVIEWS = {
+    "NDSN": "81262668453e2fe620119733ae3127b4f2dac4e4f9869c6ef62529807d2235f2",
+    "PYPL": "95165e2ee4da2d581913cd95e456b733767c04f4cf9b08fa7e50d70362bd3ced",
     "CCL": "d29fd782cbb4e5f2aa60583200f4eb8c551477f13b43120fca88fec8d9075467",
     "ON": "fe45abb0d9d26bac5565eab5f79458884af1392c16aaf234dc9bd9c4459106fa",
 }
