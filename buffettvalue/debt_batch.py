@@ -44,7 +44,51 @@ CP = "CommercialPaper"
 COST = "DeferredFinanceCostsNet"
 UNAMORTIZED = "DebtInstrumentUnamortizedDiscountPremiumNet"
 OFFSET = "DebtInstrumentUnamortizedDiscount"
+# Bound to each filing through the immutable batch digest and accession.
+# Each bridge checks (sum of tagged amounts) - (sum of tagged amounts)
+# against the adjustments in the notes, expressed in thousands of USD.
+SWAP = "HedgedLiabilityFairValueHedgeCumulativeIncreaseDecrease"
+PREMIUM = "msft:PremiumOnDebtExchange1"
+NEGATIVE_TAGS = {"AVGO": {DISCOUNT}, "ZTS": {UNAMORTIZED, SWAP}}
+NOTE_BRIDGES = {
+    "NDSN": ("0000072331-26-000054", (
+        ("FEES_DISCOUNT_AND_SWAP", (PRINCIPAL,), (TOTAL,), (12795, 1782, -884)),
+        ("SEPARATE_FINANCE_LEASES", (LC, LN), (), (9920, 8758)),
+    )),
+    "PPG": ("0000079879-26-000318", (
+        ("EXCLUDED_BORROWINGS", (SHORT,), (), (4000,)),
+        ("EXCLUDED_FINANCE_LEASES", (LEASE,), (), (6000,)),
+    )),
+    "AON": ("0001628280-26-067879", (
+        ("CURRENT_NOTES", (CURRENT_TOTAL,), (), (1722000,)),
+        ("NONCURRENT_NOTES", (NONCURRENT,), (), (26319000,)),
+    )),
+    "AMAT": ("0001628280-26-058235", (
+        ("CURRENT_NET_COSTS", (CURRENT,), (), (1200000, -1000)),
+        ("COMMERCIAL_PAPER", (SHORT,), (CURRENT,), (100000,)),
+        ("DISCOUNT_COSTS_AND_SWAP", (NONCURRENT,), (), (5300000, -11000, -29000, -15000)),
+    )),
+    "MSFT": ("0001193125-26-436133", (
+        ("HEDGE_AND_EXCHANGE_PREMIUM", (PRINCIPAL,), (TOTAL, DISCOUNT, PREMIUM), (4000,)),
+        ("LEASES_OUTSIDE_DEBT", (LEASE,), (), (5005000, 65968000)),
+    )),
+    "PYPL": ("0001633917-26-000088", (
+        ("COMMERCIAL_PAPER", (CURRENT_TOTAL,), (CURRENT,), (200000,)),
+        ("NOTES_PAIDY_OTHER", (TOTAL,), (), (12735000, 572000, 46000)),
+        ("UNAMORTIZED_COSTS", (TOTAL,), (CURRENT, NONCURRENT), (81000,)),
+    )),
+    "ZTS": ("0001555280-26-000050", (
+        ("DISCOUNT_AND_SWAP", (PRINCIPAL, UNAMORTIZED, SWAP), (CURRENT, NONCURRENT), (0,)),
+    )),
+}
 REVIEWED = {
+    "NDSN": ((TOTAL, LC, LN), (((TOTAL,), (CURRENT, NONCURRENT, CP)),), ()),
+    "PPG": ((CURRENT_TOTAL, NONCURRENT), (((TOTAL, SHORT, LEASE), (CURRENT_TOTAL, NONCURRENT)),), ()),
+    "AON": ((CURRENT_TOTAL, NONCURRENT), (), ()),
+    "AMAT": ((SHORT, NONCURRENT), (), ((CURRENT, SHORT),)),
+    "MSFT": ((TOTAL, LEASE), (((TOTAL,), (CURRENT, NONCURRENT)),), ()),
+    "PYPL": ((CURRENT_TOTAL, NONCURRENT, LEASE), (((LEASE,), (LC, LN)),), ()),
+    "ZTS": ((CURRENT, NONCURRENT), (), ()),
     # WDC's entire remaining debt matures within the year.
     "WDC": ((CURRENT,), (((PRINCIPAL,), (CURRENT, DISCOUNT)),), ()),
     # CSGP presents lease obligations separately from net senior notes.
@@ -176,12 +220,14 @@ POLICIES["CASY"] = "casy"
 POLICIES.update(dict.fromkeys(REVIEWED, "reviewed"))
 POLICIES.update(dict.fromkeys(("COHR", "SNPS", "FIX", "SBAC", "TDY", "EQT", "VRT"),
                               "maturities"))
-EXPLICIT_ZERO = {"SOLV", "RTX", "NTAP"}
+EXPLICIT_ZERO = {"SOLV", "RTX", "NTAP", "ZTS"}
 EXTRA_TAGS = {
     symbol: {tag for pair in equations for side in pair for tag in side}
             | {tag for pair in nested for tag in pair} | set(carrying)
     for symbol, (carrying, equations, nested) in REVIEWED.items()
 }
+for _symbol, (_, _bridges) in NOTE_BRIDGES.items():
+    EXTRA_TAGS[_symbol].update(tag for _, left, right, _ in _bridges for tag in left + right)
 CUSTOM.update(tag for tags in EXTRA_TAGS.values() for tag in tags if ":" in tag)
 
 
@@ -190,7 +236,7 @@ def _require(test, reason):
         raise ValueError(reason)
 
 
-def _values(statement, source, tags, *, signed_discount=False):
+def _values(statement, source, tags, *, signed_discount=False, negative_tags=frozenset()):
     _require(b"<!DOCTYPE" not in statement.upper(), "UNSAFE_DOCUMENT")
     root = ElementTree.fromstring(statement)
     contexts = [e for e in root.iter(INSTANCE+"context")
@@ -217,7 +263,7 @@ def _values(statement, source, tags, *, signed_discount=False):
             number, fmt = "0", ""
         if tag == CP and fact.get("format") in ("ixt:fixed-zero", "ixt-sec:numwordsen") and number == "no":
             number, fmt = "0", ""
-        negative = signed_discount and tag == DISCOUNT
+        negative = (signed_discount and tag == DISCOUNT) or tag in negative_tags
         _require(fact.get("unitRef") in units and fact.get("scale", "0") in ("0", "3", "6", "9")
                  and fact.get("id") and fact.get("sign") == ("-" if negative else None)
                  and fmt in ("", "num-dot-decimal", "numdotdecimal")
@@ -238,7 +284,7 @@ def _reconcile(symbol, values):
 
     def amount(tag):
         _require(tag in values and values[tag].is_finite() and
-                 (values[tag] < 0 if tag == DISCOUNT and symbol == "AVGO" else values[tag] >= 0),
+                 (values[tag] < 0 if tag in NEGATIVE_TAGS.get(symbol, ()) else values[tag] >= 0),
                  "MISSING_OR_INVALID_AMOUNT")
         required.add(tag)
         return values[tag]
@@ -266,6 +312,11 @@ def _reconcile(symbol, values):
         for part, parent in nested:
             _require(amount(part) <= amount(parent), "COMPONENT_OUTSIDE_SUBTOTAL")
             checked.add(f"INCLUDED_{part}")
+        if symbol in NOTE_BRIDGES:
+            for label, left, right, adjustments in NOTE_BRIDGES[symbol][1]:
+                _require(not set(left).intersection(right) and adjustments, "INVALID_BRIDGE")
+                match(subtotal(left) - (subtotal(right) if right else Decimal(0)),
+                      Decimal(sum(adjustments)) * 1000, label)
         # Dollar amounts from the accession-bound financing tables.
         if symbol == "COST":
             match(amount(PRINCIPAL), amount(CURRENT) + amount(NONCURRENT) + Decimal(13000000),
@@ -333,6 +384,7 @@ def _review(directory, facts, issuer, row, session, source):
         "CSGP": "0001057352-26-000083",
         "WDC": "0001628280-26-066933",
     })
+    reviewed_accessions.update({s: a for s, (a, _) in NOTE_BRIDGES.items()})
     if symbol in reviewed_accessions:
         _require(acc == reviewed_accessions[symbol], "NOTE_FILING_MISMATCH")
     if symbol == "GWW":
@@ -365,7 +417,7 @@ def _review(directory, facts, issuer, row, session, source):
         tags.add(DISCOUNT)
     if symbol in ("DELL", "INTU", "CRM", "COST"):
         tags.add(PRINCIPAL)
-    values, context, refs = _values(raw, source, tags, signed_discount=symbol == "AVGO")
+    values, context, refs = _values(raw, source, tags, negative_tags=NEGATIVE_TAGS.get(symbol, ()))
     facts_doc = _document(facts, issuer)
     matched = {}
     for tag in tags-CUSTOM:
@@ -402,7 +454,7 @@ class Batch:
         source = self.sources.get(symbol)
         if not source or symbol not in POLICIES:
             return "NO_PRIMARY_REVIEW" if not source else "UNRECONCILED_PRESENTATION"
-        expected = (("DEBT_AGGREGATE_MISMATCH",) if symbol in ("CCL", "ON") else
+        expected = (("DEBT_AGGREGATE_MISMATCH",) if symbol in ("CCL", "ON", "PYPL", "NDSN") else
                     ("DEBT_UNRESOLVED", "DEBT_UNMODELED_DEBT_COMPONENT"))
         _require(row["blockers"][0] in expected, "UNSUPPORTED_BLOCKER")
         evidence = _review(self.directory, self.facts, issuer, row, session, source)
