@@ -1,6 +1,6 @@
 """Research-only debt reviews from pinned SEC statements and paired Company Facts."""
 from datetime import date
-from decimal import Decimal
+from decimal import Decimal, ROUND_HALF_UP
 import gzip
 from hashlib import sha256
 import json
@@ -53,7 +53,42 @@ NEGATIVE_TAGS = {"AVGO": {DISCOUNT}, "ZTS": {UNAMORTIZED, SWAP}}
 COMBINED_CASH = "CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents"
 RESTRICTED = "RestrictedCash"
 EQUIVALENTS = "CashEquivalentsAtCarryingValue"
+RESTRICTED_CURRENT = "RestrictedCashCurrent"
+CASH_INCLUDING_DISCONTINUED = "CashAndCashEquivalentsAtCarryingValueIncludingDiscontinuedOperations"
+FACE = "DebtInstrumentFaceAmount"
+
+# Exact dated disclosures within the pinned filing. A program limit does
+# not prove how much was drawn. An absent XBRL balance does not prove zero.
+NO_PAPER_NOTES = {
+    "NXPI": ("We have a $ 2 billion Commercial Paper Program to support general corporate purposes. "
+             "As of September 27, 2026, we had no commercial paper notes outstanding"),
+    "CTAS": ("As of August 31, 2026 and May 31, 2026, there was no commercial paper outstanding "
+             "and no borrowings on our revolving credit facility."),
+    "NOC": "At September 30, 2026, there were no commercial paper borrowings outstanding.",
+}
 NOTE_BRIDGES = {
+    "NXPI": ("0001413447-26-000059", (
+        ("UNDRAWN_PROGRAM_CAPACITY", (CP,), (), (2000000,)),
+        ("PRINCIPAL", (FACE,), (), (11039000,)),
+    )),
+    "NOC": ("0001133421-26-000038", (
+        ("CURRENT_MATURITIES", (CURRENT,), (), (764000,)),
+        ("NET_OF_CURRENT", (NONCURRENT,), (), (14433000,)),
+    )),
+    "CTAS": ("0000723254-26-000047", (
+        ("MATURING_SENIOR_NOTE", (CURRENT,), (), (1000000, -709)),
+        ("LATER_SENIOR_NOTES", (NONCURRENT,), (), (400000, 800000, 236550, -6996)),
+    )),
+    "ROL": ("0000084839-26-000045", (
+        ("SHORT_BORROWINGS", (SHORT,), (), (239562,)),
+        ("ISSUANCE_AND_DISCOUNT", (COST, OFFSET), (), (5871, 6542)),
+    )),
+    "MDLZ": ("0001628280-26-068256", (
+        ("COMMERCIAL_PAPER_AND_BANK_LOANS", (SHORT,), (), (3610000, 43000)),
+        ("NONCURRENT", (INCLUSIVE,), (), (16351000,)),
+        ("CURRENT_PORTION", (DUE,), (), (1739000,)),
+        ("RESTRICTED_COMPONENT", (RESTRICTED_CURRENT,), (), (38000,)),
+    )),
     "AME": ("0001037868-26-000196", (
         ("CURRENT_TOTAL_BALANCE", (CURRENT_TOTAL,), (), (639822,)),
         ("NONCURRENT_BALANCE", (NONCURRENT,), (), (6029565,)),
@@ -109,6 +144,13 @@ NOTE_BRIDGES = {
     )),
 }
 REVIEWED = {
+    "NXPI": ((ALL,), (((CURRENT_TOTAL,), (DUE,)), ((ALL,), (DUE, INCLUSIVE)),
+                      ((FACE,), (ALL, DISCOUNT))), ()),
+    "CTAS": ((CURRENT, NONCURRENT), (((TOTAL,), (NONCURRENT,)),), ()),
+    "NOC": ((CURRENT, NONCURRENT), (), ()),
+    "ROL": ((SHORT, TOTAL), (((PRINCIPAL,), (TOTAL, COST, OFFSET)),), ()),
+    "MDLZ": ((SHORT, DUE, INCLUSIVE),
+             (((COMBINED_CASH,), (CASH_INCLUDING_DISCONTINUED, RESTRICTED_CURRENT)),), ()),
     "AME": ((CURRENT_TOTAL, NONCURRENT), (), ()),
     "ULTA": ((SHORT,), (), ()),
     "JKHY": ((NONCURRENT,), (), ()),
@@ -262,6 +304,7 @@ EXTRA_TAGS = {
 }
 for _symbol, (_, _bridges) in NOTE_BRIDGES.items():
     EXTRA_TAGS[_symbol].update(tag for _, left, right, _ in _bridges for tag in left + right)
+EXTRA_TAGS["CTAS"].add(GROSS)
 CUSTOM.update(tag for tags in EXTRA_TAGS.values() for tag in tags if ":" in tag)
 
 
@@ -270,9 +313,16 @@ def _require(test, reason):
         raise ValueError(reason)
 
 
-def _values(statement, source, tags, *, signed_discount=False, negative_tags=frozenset()):
+def _confirm_no_paper(root, symbol):
+    text = " ".join(" ".join(root.itertext()).split())
+    _require(NO_PAPER_NOTES[symbol] in text, "NO_PAPER_DISCLOSURE_MISMATCH")
+
+
+def _values(statement, source, tags, *, signed_discount=False, negative_tags=frozenset(), symbol=None):
     _require(b"<!DOCTYPE" not in statement.upper(), "UNSAFE_DOCUMENT")
     root = ElementTree.fromstring(statement)
+    if symbol in NO_PAPER_NOTES:
+        _confirm_no_paper(root, symbol)
     contexts = [e for e in root.iter(INSTANCE+"context")
                 if e.findtext(INSTANCE+"period/"+INSTANCE+"instant") == source["report"]
                 and e.findtext(INSTANCE+"entity/"+INSTANCE+"identifier") == f'{source["cik"]:010d}'
@@ -332,6 +382,12 @@ def _reconcile(symbol, values):
         match(gross, Decimal(2431527000), "CARRYING_SPLIT")
         match(amount(LEASE), Decimal(114494000), "INCLUDED_FINANCE_LEASE")
     elif policy == "reviewed":
+        if symbol == "CTAS":
+            # The fair value disclosure prints principal in tenths of a
+            # million. The balance sheet keeps both net amounts in thousands.
+            principal = amount(CURRENT) + amount(NONCURRENT) + Decimal(7705000)
+            match(amount(GROSS), principal.quantize(Decimal("1E5"), rounding=ROUND_HALF_UP),
+                  "PRINCIPAL_AT_PRINTED_PRECISION")
         if symbol == "GWW":
             _require((amount(CP), amount(CURRENT), amount(NONCURRENT), amount(TOTAL)) ==
                      (225000000, 227000000, 2458000000, 2685000000), "GWW_NOTE_MISMATCH")
@@ -399,7 +455,10 @@ def _reconcile(symbol, values):
               "NET_OF_ISSUE_COSTS")
     else:
         raise ValueError("UNREVIEWED_PRESENTATION")
-    if symbol in ("WAB", "GEN"):
+    if symbol == "MDLZ":
+        cash = amount(CASH_INCLUDING_DISCONTINUED)
+        checked.add("EXCLUDE_RESTRICTED_CASH")
+    elif symbol in ("WAB", "GEN"):
         # Both filings put restricted funds on the same line as available cash.
         cash = amount(COMBINED_CASH) - amount(RESTRICTED)
         _require(cash >= 0, "RESTRICTED_ABOVE_TOTAL")
@@ -458,7 +517,7 @@ def _review(directory, facts, issuer, row, session, source):
         tags.add(DISCOUNT)
     if symbol in ("DELL", "INTU", "CRM", "COST"):
         tags.add(PRINCIPAL)
-    values, context, refs = _values(raw, source, tags, negative_tags=NEGATIVE_TAGS.get(symbol, ()))
+    values, context, refs = _values(raw, source, tags, symbol=symbol, negative_tags=NEGATIVE_TAGS.get(symbol, ()))
     facts_doc = _document(facts, issuer)
     matched = {}
     for tag in tags-CUSTOM:
@@ -474,6 +533,8 @@ def _review(directory, facts, issuer, row, session, source):
                 _require(matched.setdefault(tag, value) == value, "CONFLICTING_FILING_FACTS")
     _require(matched == {k: v for k, v in values.items() if k not in CUSTOM}, "STATEMENT_FACT_MISMATCH")
     gross, net, checks = _reconcile(symbol, values)
+    if symbol in NO_PAPER_NOTES:
+        checks.append("ZERO_DRAW_CONFIRMED_IN_DATED_NOTE")
     return dict(accession=acc, end=end, local_available=max(instant(source["observed"]),
                 instant(issuer["observed"])).isoformat(), net_debt_usd=str(net), carrying_usd=str(gross),
                 gross_evidence={k: str(v) for k, v in values.items()}, context=context, refs=refs,
