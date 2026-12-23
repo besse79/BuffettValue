@@ -346,13 +346,38 @@ class DebtCoverageWeekend(TestCase):
 
 
 class NoteBridges(TestCase):
+    def test_require_exact_no_draw_disclosure(self):
+        from buffettvalue.debt_batch import NO_PAPER_NOTES, _confirm_no_paper
+        for symbol, disclosure in NO_PAPER_NOTES.items():
+            with self.subTest(symbol=symbol):
+                doc = ET.Element("note")
+                doc.text = disclosure.replace(" ", "   ")
+                _confirm_no_paper(doc, symbol)
+                for changed in ("", disclosure.replace("2026", "2025"),
+                                disclosure.replace("no commercial", "$ 5 million commercial")):
+                    doc.text = changed
+                    with self.assertRaisesRegex(ValueError, "NO_PAPER_DISCLOSURE_MISMATCH"):
+                        _confirm_no_paper(doc, symbol)
+
     def test_components_and_signs(self):
         from buffettvalue.debt_batch import (
             CP, LC, LN, LEASE, PREMIUM, SWAP, UNAMORTIZED, NOTE_BRIDGES,
-            COMBINED_CASH, EQUIVALENTS, RESTRICTED,
+            COMBINED_CASH, EQUIVALENTS, RESTRICTED, RESTRICTED_CURRENT,
+            CASH_INCLUDING_DISCONTINUED, DUE, ALL, FACE, OFFSET, COST,
         )
         # All values in USD thousands, retaining the source sign.
         cases = {
+            "NOC": (15197000, {CURRENT: 764000, NONCURRENT: 14433000}),
+            "CTAS": (2428845, {CURRENT: 999291, NONCURRENT: 1429554, TOTAL: 1429554,
+                                GROSS: 2436600}),
+            "ROL": (727149, {SHORT: 239562, PRINCIPAL: 500000, OFFSET: 6542,
+                              COST: 5871, TOTAL: 487587}),
+            "MDLZ": (21743000, {SHORT: 3653000, DUE: 1739000, INCLUSIVE: 16351000,
+                                 CASH_INCLUDING_DISCONTINUED: 1628000,
+                                 RESTRICTED_CURRENT: 38000, COMBINED_CASH: 1666000}),
+            "NXPI": (10978000, {CP: 2000000, CURRENT_TOTAL: 999000, DUE: 999000,
+                                 INCLUSIVE: 9979000, ALL: 10978000, FACE: 11039000,
+                                 DISCOUNT: 61000}),
             "AME": (6669387, {CURRENT_TOTAL: 639822, NONCURRENT: 6029565}),
             "ULTA": (700427, {SHORT: 700427}),
             "JKHY": (85000, {NONCURRENT: 85000}),
@@ -375,14 +400,14 @@ class NoteBridges(TestCase):
         }
         self.assertEqual(set(cases), set(NOTE_BRIDGES))
         for symbol, (gross, parts) in cases.items():
-            cash = {"GEN": 583000000, "WAB": 478000000}.get(symbol, 99)
+            cash = {"GEN": 583000000, "WAB": 478000000, "MDLZ": 1628000000}.get(symbol, 99)
             if symbol == "GEN":
                 parts.update({COMBINED_CASH: 589000, RESTRICTED: 6000, "Cash": 420000,
                               EQUIVALENTS: 163000})
             if symbol == "WAB":
                 parts.update({COMBINED_CASH: 489000, RESTRICTED: 11000})
             facts = {k: D(v * 1000) for k, v in parts.items()}
-            if symbol not in ("GEN", "WAB"):
+            if symbol not in ("GEN", "WAB", "MDLZ"):
                 facts[CASH] = D(cash)
             else:
                 with self.assertRaises(ValueError):
