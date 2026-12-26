@@ -67,6 +67,16 @@ NO_PAPER_NOTES = {
     "NOC": "At September 30, 2026, there were no commercial paper borrowings outstanding.",
 }
 NOTE_BRIDGES = {
+    "IBM": ("0000051143-26-000095", (
+        ("TOTAL_DEBT", (SHORT, NONCURRENT), (), (63817000,)),
+        ("MATURITIES_WITHIN_SHORT", (SHORT,), (DUE,), (4000,)),
+        ("BEFORE_MATURITIES", (DUE, INCLUSIVE), (), (63813000,)),
+    )),
+    "CINF": ("0000020286-26-000060", (
+        ("DEBT_EXCLUDING_LEASES", ("NotesPayable", TOTAL), (), (808000,)),
+        ("LEASE_DIFFERENCE", (INCLUSIVE,), (TOTAL,), (67000,)),
+        ("NOTES_PAYABLE", ("NotesPayable",), (), (17000,)),
+    )),
     "NXPI": ("0001413447-26-000059", (
         ("UNDRAWN_PROGRAM_CAPACITY", (CP,), (), (2000000,)),
         ("PRINCIPAL", (FACE,), (), (11039000,)),
@@ -144,6 +154,8 @@ NOTE_BRIDGES = {
     )),
 }
 REVIEWED = {
+    "IBM": ((SHORT, NONCURRENT), (((NONCURRENT,), (INCLUSIVE,)),), ((DUE, SHORT),)),
+    "CINF": (("NotesPayable", INCLUSIVE), (), ((TOTAL, INCLUSIVE),)),
     "NXPI": ((ALL,), (((CURRENT_TOTAL,), (DUE,)), ((ALL,), (DUE, INCLUSIVE)),
                       ((FACE,), (ALL, DISCOUNT))), ()),
     "CTAS": ((CURRENT, NONCURRENT), (((TOTAL,), (NONCURRENT,)),), ()),

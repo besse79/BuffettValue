@@ -1,0 +1,16 @@
+name: B debt review WSL
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  review:
+    runs-on: [self-hosted, trading-factory, buffettvalue, wsl]
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          set -eu
+          python3 -m unittest discover -s tests -p "test_debt_batch.py"

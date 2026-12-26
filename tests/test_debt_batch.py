@@ -372,6 +372,8 @@ class NoteBridges(TestCase):
                                 GROSS: 2436600}),
             "ROL": (727149, {SHORT: 239562, PRINCIPAL: 500000, OFFSET: 6542,
                               COST: 5871, TOTAL: 487587}),
+            "IBM": (63817000, {SHORT: 7013000, DUE: 7009000, NONCURRENT: 56804000, INCLUSIVE: 56804000}),
+            "CINF": (875000, {"NotesPayable": 17000, TOTAL: 791000, INCLUSIVE: 858000}),
             "MDLZ": (21743000, {SHORT: 3653000, DUE: 1739000, INCLUSIVE: 16351000,
                                  CASH_INCLUDING_DISCONTINUED: 1628000,
                                  RESTRICTED_CURRENT: 38000, COMBINED_CASH: 1666000}),
@@ -421,3 +423,22 @@ class NoteBridges(TestCase):
                         _reconcile(symbol, {k: v for k, v in facts.items() if k != tag})
                     with self.assertRaises(ValueError):
                         _reconcile(symbol, facts | {tag: facts[tag] + 1})
+
+class SeptemberDebt(TestCase):
+    def test_scoped_totals(self):
+        from buffettvalue import debt_batch as b
+        for symbol, amounts, expected in [
+            ("IBM", {b.CASH: 9233, b.SHORT: 7013, b.DUE: 7009,
+                     b.NONCURRENT: 56804, b.INCLUSIVE: 56804}, (63817, 54584)),
+            ("CINF", {b.CASH: 1239, "NotesPayable": 17, b.TOTAL: 791,
+                      b.INCLUSIVE: 858}, (875, -364)),
+        ]:
+            values = {k: D(v)*1000000 for k, v in amounts.items()}
+            self.assertEqual(b._reconcile(symbol, values)[:2],
+                             tuple(D(x)*1000000 for x in expected))
+            for key in values:
+                with self.assertRaises(ValueError):
+                    b._reconcile(symbol, {k: v for k, v in values.items() if k != key})
+                if key != b.CASH:
+                    with self.assertRaises(ValueError):
+                        b._reconcile(symbol, dict(values, **{key: values[key]+1}))
