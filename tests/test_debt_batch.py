@@ -1,3 +1,5 @@
+from datetime import datetime, timezone
+from buffettvalue.prospective import availability, publish, scenarios
 from datetime import date
 from decimal import Decimal as D
 from pathlib import Path
@@ -442,3 +444,32 @@ class SeptemberDebt(TestCase):
                 if key != b.CASH:
                     with self.assertRaises(ValueError):
                         b._reconcile(symbol, dict(values, **{key: values[key]+1}))
+
+
+class Publication(TestCase):
+    def test_receipt_not_backdated(self):
+        now = datetime(2026, 12, 26, tzinfo=timezone.utc)
+        self.assertEqual(availability(["2026-12-15T20:00:00-05:00",
+                                       "2026-12-11T21:00:00Z"], now),
+                         "2026-12-16T01:00:00+00:00")
+        for bad in ["2026-12-15", "2026-12-27T00:00:00Z"]:
+            with self.assertRaises(ValueError):
+                availability([bad], now)
+
+    def test_three_scenarios(self):
+        values = {s: dict(intrinsic_per_share=100)
+                  for s in ("central", "pessimistic", "optimistic")}
+        self.assertEqual(scenarios(values, 76)["pessimistic"]["price_gap_usd"], -1)
+        del values["optimistic"]
+        with self.assertRaises(ValueError):
+            scenarios(values, 76)
+
+    def test_immutable(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            path = publish({"a": 1}, root)
+            self.assertEqual(path, publish({"a": 1}, root))
+            path.write_bytes(b"damaged")
+            with self.assertRaises(ValueError):
+                publish({"a": 1}, root)
+            self.assertEqual(path.read_bytes(), b"damaged")
