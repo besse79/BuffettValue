@@ -69,7 +69,14 @@ NO_PAPER_NOTES = {
 GD_NET = "gd:DebtLongTermAndShortTermCombinedAmountNet"
 GD_LONG = "gd:DebtLongTermAndShortTermCombinedAmountExcludingCurrentMaturities"
 GD_COST = "DebtInstrumentUnamortizedDiscountPremiumAndDebtIssuanceCostsNet"
+NEGATIVE_TAGS["IEX"] = {GD_COST}
 NOTE_BRIDGES = {
+    "IEX": ("0000832101-26-000029", (
+        ("FACE", (TOTAL,), (), (1759000,)),
+        ("CURRENT", (CURRENT,), (), (400,)),
+        ("DISCOUNT", (GD_COST,), (), (-7500,)),
+        ("OTHER", ("OtherBorrowings",), (), (500,)),
+    )),
     "GD": ("0000040533-26-000038", (
         ("FACE", (GROSS,), (), (7070000,)),
         ("CURRENT", (CURRENT_TOTAL,), (), (756000,)),
@@ -162,6 +169,7 @@ NOTE_BRIDGES = {
     )),
 }
 REVIEWED = {
+    "IEX": ((CURRENT, NONCURRENT), (((TOTAL, GD_COST), (CURRENT, NONCURRENT)),), ()),
     "GD": ((CURRENT_TOTAL, NONCURRENT), (
         ((GD_NET,), (CURRENT_TOTAL, NONCURRENT)), ((GROSS,), (GD_NET, GD_COST)),
         ((GD_LONG,), (NONCURRENT,))), ()) ,
@@ -409,6 +417,8 @@ def _reconcile(symbol, values):
         match(gross, Decimal(2431527000), "CARRYING_SPLIT")
         match(amount(LEASE), Decimal(114494000), "INCLUDED_FINANCE_LEASE")
     elif policy == "reviewed":
+        if symbol == "IEX":
+            match(amount(CASH), Decimal(602100000), "IEX_CASH")
         if symbol == "GD":
             match(amount(CASH), Decimal(4388000000), "GD_CASH")
         if symbol == "CTAS":
@@ -585,7 +595,7 @@ class Batch:
         source = self.sources.get(symbol)
         if not source or symbol not in POLICIES:
             return "NO_PRIMARY_REVIEW" if not source else "UNRECONCILED_PRESENTATION"
-        expected = (("DEBT_AGGREGATE_MISMATCH",) if symbol in ("CCL", "ON", "PYPL", "NDSN") else
+        expected = (("DEBT_AGGREGATE_MISMATCH",) if symbol in ("CCL", "ON", "PYPL", "NDSN", "IEX") else
                     ("DEBT_UNRESOLVED", "DEBT_UNMODELED_DEBT_COMPONENT"))
         _require(row["blockers"][0] in expected, "UNSUPPORTED_BLOCKER")
         evidence = _review(self.directory, self.facts, issuer, row, session, source)

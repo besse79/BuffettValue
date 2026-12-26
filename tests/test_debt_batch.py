@@ -375,6 +375,8 @@ class NoteBridges(TestCase):
                                 GROSS: 2436600}),
             "ROL": (727149, {SHORT: 239562, PRINCIPAL: 500000, OFFSET: 6542,
                               COST: 5871, TOTAL: 487587}),
+            "IEX": (1751500, {CURRENT: 400, NONCURRENT: 1751100, TOTAL: 1759000,
+                              GD_COST: -7500, "OtherBorrowings": 500}),
             "GD": (7016000, {CURRENT_TOTAL: 756000, NONCURRENT: 6260000, GROSS: 7070000,
                              GD_NET: 7016000, GD_LONG: 6260000, GD_COST: 54000}),
             "IBM": (63817000, {SHORT: 7013000, DUE: 7009000, NONCURRENT: 56804000, INCLUSIVE: 56804000}),
@@ -407,7 +409,7 @@ class NoteBridges(TestCase):
         }
         self.assertEqual(set(cases), set(NOTE_BRIDGES))
         for symbol, (gross, parts) in cases.items():
-            cash = {"GD": 4388000000, "GEN": 583000000, "WAB": 478000000, "MDLZ": 1628000000}.get(symbol, 99)
+            cash = {"IEX": 602100000, "GD": 4388000000, "GEN": 583000000, "WAB": 478000000, "MDLZ": 1628000000}.get(symbol, 99)
             if symbol == "GEN":
                 parts.update({COMBINED_CASH: 589000, RESTRICTED: 6000, "Cash": 420000,
                               EQUIVALENTS: 163000})
