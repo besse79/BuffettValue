@@ -66,7 +66,15 @@ NO_PAPER_NOTES = {
              "and no borrowings on our revolving credit facility."),
     "NOC": "At September 30, 2026, there were no commercial paper borrowings outstanding.",
 }
+GD_NET = "gd:DebtLongTermAndShortTermCombinedAmountNet"
+GD_LONG = "gd:DebtLongTermAndShortTermCombinedAmountExcludingCurrentMaturities"
+GD_COST = "DebtInstrumentUnamortizedDiscountPremiumAndDebtIssuanceCostsNet"
 NOTE_BRIDGES = {
+    "GD": ("0000040533-26-000038", (
+        ("FACE", (GROSS,), (), (7070000,)),
+        ("CURRENT", (CURRENT_TOTAL,), (), (756000,)),
+        ("COSTS", (GD_COST,), (), (54000,)),
+    )),
     "IBM": ("0000051143-26-000095", (
         ("TOTAL_DEBT", (SHORT, NONCURRENT), (), (63817000,)),
         ("MATURITIES_WITHIN_SHORT", (SHORT,), (DUE,), (4000,)),
@@ -154,6 +162,9 @@ NOTE_BRIDGES = {
     )),
 }
 REVIEWED = {
+    "GD": ((CURRENT_TOTAL, NONCURRENT), (
+        ((GD_NET,), (CURRENT_TOTAL, NONCURRENT)), ((GROSS,), (GD_NET, GD_COST)),
+        ((GD_LONG,), (NONCURRENT,))), ()) ,
     "IBM": ((SHORT, NONCURRENT), (((NONCURRENT,), (INCLUSIVE,)),), ((DUE, SHORT),)),
     "CINF": (("NotesPayable", INCLUSIVE), (), ((TOTAL, INCLUSIVE),)),
     "NXPI": ((ALL,), (((CURRENT_TOTAL,), (DUE,)), ((ALL,), (DUE, INCLUSIVE)),
@@ -368,6 +379,10 @@ def _values(statement, source, tags, *, signed_discount=False, negative_tags=fro
         value = Decimal(number.replace(",", "")) * 10**int(fact.get("scale", "0"))
         if negative:
             value = -value
+        # GD also prints a rounded liquidity figure in billions.
+        if symbol == "GD" and tag == CASH and fact.get("scale") == "9":
+            _require(value == 4400000000 and fact.get("decimals") == "-8", "GD_ROUNDED_CASH")
+            continue
         _require(amounts.setdefault(tag, value) == value, "AMBIGUOUS_AMOUNT")
         refs.setdefault(tag, []).append(fact.get("id"))
     return amounts, context, refs
@@ -394,6 +409,8 @@ def _reconcile(symbol, values):
         match(gross, Decimal(2431527000), "CARRYING_SPLIT")
         match(amount(LEASE), Decimal(114494000), "INCLUDED_FINANCE_LEASE")
     elif policy == "reviewed":
+        if symbol == "GD":
+            match(amount(CASH), Decimal(4388000000), "GD_CASH")
         if symbol == "CTAS":
             # The fair value disclosure prints principal in tenths of a
             # million. The balance sheet keeps both net amounts in thousands.

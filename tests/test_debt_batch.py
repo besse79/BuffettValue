@@ -367,6 +367,7 @@ class NoteBridges(TestCase):
             COMBINED_CASH, EQUIVALENTS, RESTRICTED, RESTRICTED_CURRENT,
             CASH_INCLUDING_DISCONTINUED, DUE, ALL, FACE, OFFSET, COST,
         )
+        from buffettvalue.debt_batch import GD_NET, GD_LONG, GD_COST, CURRENT_TOTAL
         # All values in USD thousands, retaining the source sign.
         cases = {
             "NOC": (15197000, {CURRENT: 764000, NONCURRENT: 14433000}),
@@ -374,6 +375,8 @@ class NoteBridges(TestCase):
                                 GROSS: 2436600}),
             "ROL": (727149, {SHORT: 239562, PRINCIPAL: 500000, OFFSET: 6542,
                               COST: 5871, TOTAL: 487587}),
+            "GD": (7016000, {CURRENT_TOTAL: 756000, NONCURRENT: 6260000, GROSS: 7070000,
+                             GD_NET: 7016000, GD_LONG: 6260000, GD_COST: 54000}),
             "IBM": (63817000, {SHORT: 7013000, DUE: 7009000, NONCURRENT: 56804000, INCLUSIVE: 56804000}),
             "CINF": (875000, {"NotesPayable": 17000, TOTAL: 791000, INCLUSIVE: 858000}),
             "MDLZ": (21743000, {SHORT: 3653000, DUE: 1739000, INCLUSIVE: 16351000,
@@ -404,7 +407,7 @@ class NoteBridges(TestCase):
         }
         self.assertEqual(set(cases), set(NOTE_BRIDGES))
         for symbol, (gross, parts) in cases.items():
-            cash = {"GEN": 583000000, "WAB": 478000000, "MDLZ": 1628000000}.get(symbol, 99)
+            cash = {"GD": 4388000000, "GEN": 583000000, "WAB": 478000000, "MDLZ": 1628000000}.get(symbol, 99)
             if symbol == "GEN":
                 parts.update({COMBINED_CASH: 589000, RESTRICTED: 6000, "Cash": 420000,
                               EQUIVALENTS: 163000})
@@ -430,6 +433,8 @@ class SeptemberDebt(TestCase):
     def test_scoped_totals(self):
         from buffettvalue import debt_batch as b
         for symbol, amounts, expected in [
+            ("GD", {b.CASH: 4388, b.CURRENT_TOTAL: 756, b.NONCURRENT: 6260, b.GROSS: 7070,
+                    b.GD_NET: 7016, b.GD_LONG: 6260, b.GD_COST: 54}, (7016, 2628)),
             ("IBM", {b.CASH: 9233, b.SHORT: 7013, b.DUE: 7009,
                      b.NONCURRENT: 56804, b.INCLUSIVE: 56804}, (63817, 54584)),
             ("CINF", {b.CASH: 1239, "NotesPayable": 17, b.TOTAL: 791,
