@@ -15,6 +15,7 @@ MANIFEST = "236b9f0de9563cdd0abcbf9a4afe341cde678f0ee3db2dd8ae4f53f48e52ee3b"
 # Only these statements have had their note and balance sheet scope compared.
 # The symbols here are also bound to the exact accession, CIK and digest in MANIFEST.
 POLICIES = {
+    "WSM": "wsm",
     "COR": "current", "DELL": "current", "VLTO": "current",
     "BRO": "maturities", "CHRW": "maturities", "KEYS": "maturities",
     "MCO": "maturities", "INTU": "maturities", "AMGN": "maturities",
@@ -60,6 +61,7 @@ FACE = "DebtInstrumentFaceAmount"
 # Exact dated disclosures within the pinned filing. A program limit does
 # not prove how much was drawn. An absent XBRL balance does not prove zero.
 NO_PAPER_NOTES = {
+    "WSM": "third quarter of fiscal 2026 with no outstanding borrowings under our revolving line of credit",
     "NXPI": ("We have a $ 2 billion Commercial Paper Program to support general corporate purposes. "
              "As of September 27, 2026, we had no commercial paper notes outstanding"),
     "CTAS": ("As of August 31, 2026 and May 31, 2026, there was no commercial paper outstanding "
@@ -412,7 +414,10 @@ def _reconcile(symbol, values):
         _require(a == b, label)
         checked.add(label)
 
-    if policy == "casy":
+    if policy == "wsm":
+        match(amount(CASH), Decimal(991634000), "WSM_CASH")
+        gross = Decimal(0)
+    elif policy == "casy":
         gross = amount(CURRENT) + amount(NONCURRENT)
         match(gross, Decimal(2431527000), "CARRYING_SPLIT")
         match(amount(LEASE), Decimal(114494000), "INCLUDED_FINANCE_LEASE")
@@ -512,6 +517,8 @@ def _review(directory, facts, issuer, row, session, source):
     from .coverage import instant, ACCESSION
     symbol = row["symbols"][0]
     acc = source["accession"]
+    if symbol == "WSM":
+        _require(acc == "0000719955-26-000248" and source["sha"] == "1523e5cd1d1ed1ade868231683278edeb31255e8ef4b4ad4f6c5f5cb5622634d" and source["report"] == "2026-11-01", "WSM_FILING")
     reviewed_accessions = {"KDP": "0001418135-26-000066", "MPC": "0001510295-26-000071",
                            "DPZ": "0001286681-26-000040", "PH": "0000076334-26-000172",
                            "WMT": "0000104169-26-000174", "AZO": "0001104659-26-118791",
