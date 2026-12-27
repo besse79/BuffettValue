@@ -356,7 +356,7 @@ class NoteBridges(TestCase):
                 doc.text = disclosure.replace(" ", "   ")
                 _confirm_no_paper(doc, symbol)
                 for changed in ("", disclosure.replace("2026", "2025"),
-                                disclosure.replace("no commercial", "$ 5 million commercial")):
+                                disclosure.replace("no outstanding", "outstanding") if symbol == "WSM" else disclosure.replace("no commercial", "$ 5 million commercial")):
                     doc.text = changed
                     with self.assertRaisesRegex(ValueError, "NO_PAPER_DISCLOSURE_MISMATCH"):
                         _confirm_no_paper(doc, symbol)
@@ -480,3 +480,17 @@ class Publication(TestCase):
             with self.assertRaises(ValueError):
                 publish({"a": 1}, root)
             self.assertEqual(path.read_bytes(), b"damaged")
+
+class WilliamsSonomaReview(TestCase):
+    def test_exact_balance_only(self):
+        from buffettvalue.debt_batch import _reconcile, CASH, CURRENT
+        cash = D("991634000")
+        self.assertEqual(_reconcile("WSM", {CASH: cash})[:2], (0, -cash))
+        for amounts in ({}, {CASH: cash + 1}, {CASH: cash, CURRENT: D(1)}):
+            with self.assertRaises(ValueError):
+                _reconcile("WSM", amounts)
+
+    def test_credit_note_required(self):
+        from buffettvalue.debt_batch import _confirm_no_paper
+        with self.assertRaises(ValueError):
+            _confirm_no_paper(ET.fromstring("<note>outstanding borrowings</note>"), "WSM")
