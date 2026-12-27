@@ -7,14 +7,14 @@ import json
 from pathlib import Path
 import tempfile
 
-from .debt_batch import Batch
+from .debt_batch import Batch, LOT
 from .issuer_diagnostics import _check, _load
 from .valuation import MIN_MARGIN_OF_SAFETY
 
 STUDY = "424aa5db2ded0421538b989105523356bd96f46a6163886f3d7ad93064d01a1e"
 INDEX = "72500451ddf9842e593491c1d92e6003096d8826653ae626747f5e13f139b9dd"
 SESSION = "2026-12-11"
-ADDITIONS = {"IBM", "CINF", "GD", "IEX", "WSM"}
+ADDITIONS = {"IBM", "CINF", "GD", "IEX", "WSM"} | set(LOT)
 NEAR = {"MGM", "INTU"}
 
 
@@ -33,12 +33,29 @@ def scenarios(results, price):
             for key, value in results.items()}
 
 
+def validate_lot_row(row, issuer):
+    fcf, shares, quote = row["fcf"], row["shares"], row["quote"]
+    _check(quote["currency"] == "USD" and not quote["split_quarantine"] and quote["close"] > 0)
+    _check(fcf["provenance_complete"] and shares["provenance_complete"] and shares["value"] > 0)
+    _check(fcf["operating_cash_flow_usd"] - fcf["capex_usd"] == fcf["free_cash_flow_usd"])
+    _check(len(shares["accessions"]) == 1)
+    for accession, filed, end in (
+            (fcf["accession"], fcf["operating_filed"], fcf["period_end"]),
+            (fcf["accession"], fcf["capex_filed"], fcf["period_end"]),
+            (shares["accessions"][0], shares["filed"], shares["end"])):
+        filing = issuer["timeline"][accession]
+        _check(end <= filed == filing["day"] < SESSION)
+        accepted = datetime.fromisoformat(filing["accepted"])
+        _check(accepted.utcoffset() is not None and accepted.date().isoformat() < SESSION
+               and accepted <= datetime.fromisoformat(issuer["facts"]["observed_at"]))
+
+
 def build(archive, fund, statements, facts):
     rows = _load(archive, STUDY, "ACCEPTANCE_ONLY", SESSION)
     index = (fund / "index.json").read_bytes()
     _check(sha256(index).hexdigest() == INDEX)
     chunks = json.loads(index)["chunks"]
-    batch = Batch(statements, facts)
+    batch = Batch(statements, facts, prospective=True)
     items = {}
     for original in rows.values():
         symbol = original["symbols"][0]
@@ -49,6 +66,8 @@ def build(archive, fund, statements, facts):
         raw = gzip.decompress((fund / "private" / (key + ".gz")).read_bytes())
         _check(sha256(raw).hexdigest() == digest)
         issuer = json.loads(raw)
+        if symbol in LOT:
+            validate_lot_row(original, issuer)
         row = dict(original, scenarios={})
         _check(batch.apply(issuer, row, date.fromisoformat(SESSION)) == "RECONCILED")
         if symbol in NEAR:

@@ -494,3 +494,57 @@ class WilliamsSonomaReview(TestCase):
         from buffettvalue.debt_batch import _confirm_no_paper
         with self.assertRaises(ValueError):
             _confirm_no_paper(ET.fromstring("<note>outstanding borrowings</note>"), "WSM")
+
+
+class ProspectiveLotTests(TestCase):
+    def test_exact_components_only(self):
+        from buffettvalue.debt_batch import LOT
+        self.assertTrue(10 <= len(LOT) <= 20)
+        for symbol, (_, legs, cash_tag, cash) in LOT.items():
+            with self.subTest(symbol=symbol):
+                amounts = {k: D(v)*1000 for k, v in {**legs, cash_tag: cash}.items()}
+                self.assertEqual(_reconcile(symbol, amounts)[1], (sum(legs.values())-cash)*1000)
+                for key in amounts:
+                    with self.assertRaises(ValueError):
+                        _reconcile(symbol, {**amounts, key: amounts[key]+1})
+                with self.assertRaises(ValueError):
+                    _reconcile(symbol, {**amounts, "unclassified": D(1)})
+
+    def test_notes_and_historical_isolation(self):
+        from buffettvalue.debt_batch import LOT, DISCLOSURES
+        batch = Batch.__new__(Batch)
+        batch.sources, batch.prospective = LOT, False
+        for symbol in LOT:
+            row = dict(symbols=[symbol], blockers=["DEBT_UNRESOLVED"], scenarios={})
+            self.assertEqual(batch.apply({}, row, None), "UNRECONCILED_PRESENTATION")
+            self.assertFalse(row["scenarios"])
+        for symbol in DISCLOSURES:
+            with self.assertRaisesRegex(ValueError, "LOT_DISCLOSURE"):
+                _values(b"<doc>outstanding borrowings</doc>", {}, set(), symbol=symbol)
+
+    def test_filing_time_and_cash_flow(self):
+        from buffettvalue.prospective import validate_lot_row
+        day = "2026-03-10"
+        filing = dict(day=day, accepted=day+"T14:00:00Z")
+        issuer = dict(timeline={"a": filing}, facts=dict(observed_at="2026-12-15T00:00:00Z"))
+        row = dict(quote=dict(currency="USD", split_quarantine=False, close=5),
+                   shares=dict(value=1, provenance_complete=True, accessions=["a"], filed=day, end=day),
+                   fcf=dict(accession="a", operating_filed=day, capex_filed=day, period_end=day,
+                            provenance_complete=True, operating_cash_flow_usd=5, capex_usd=2,
+                            free_cash_flow_usd=3))
+        validate_lot_row(row, issuer)
+        for obj, key, bad in ((filing, "accepted", "2026-12-11T00:00:00Z"),
+                              (row["fcf"], "capex_usd", 3), (row["shares"], "filed", "2026-12-12"),
+                              (row["quote"], "split_quarantine", True)):
+            with self.assertRaises(ValueError):
+                self.changed(row, issuer, obj, key, bad)
+
+    @staticmethod
+    def changed(row, issuer, obj, key, bad):
+        from buffettvalue.prospective import validate_lot_row
+        old = obj[key]
+        try:
+            obj[key] = bad
+            validate_lot_row(row, issuer)
+        finally:
+            obj[key] = old

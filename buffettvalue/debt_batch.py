@@ -341,6 +341,38 @@ EXTRA_TAGS["CTAS"].add(GROSS)
 CUSTOM.update(tag for tags in EXTRA_TAGS.values() for tag in tags if ":" in tag)
 
 
+
+# Consolidated carrying amounts in USD thousands, never fair values.
+# Each rule is scoped to one filing in the hashed SEC manifest.
+LIQUID = "CashCashEquivalentsAndShortTermInvestments"
+OTHER = "OtherBorrowings"
+LOT = {
+    "LOW": ("0000060667-26-000130", {DUE: 3070000, INCLUSIVE: 34478000}, CASH, 3428000),
+    "UNP": ("0000100885-26-000321", {DUE: 1289000, INCLUSIVE: 29035000, CP: 0}, CASH, 2211000),
+    "NSC": ("0001628280-26-066836", {DUE: 649000, INCLUSIVE: 15964000}, CASH, 1598000),
+    "BSX": ("0000885725-26-000070", {CURRENT_TOTAL: 1044000, INCLUSIVE: 10909000}, CASH, 609000),
+    "VRSN": ("0001014473-26-000039", {"SeniorLongTermNotes": 1785900}, CASH, 206800),
+    "DHI": ("0000882184-26-000157", {"NotesPayable": 6053900}, CASH, 2060400),
+    "TGT": ("0000027419-26-000053", {DUE: 1143000, INCLUSIVE: 14187000}, LIQUID, 4464000),
+    "CMG": ("0001058090-26-000104", {}, CASH, 634210),
+    "ALGN": ("0001097149-26-000081", {}, CASH, 1144931),
+    "LULU": ("0001397187-26-000150", {OTHER: 0, SHORT: 0}, COMBINED_CASH, 1159872),
+}
+DISCLOSURES = {
+    "CMG": ("no outstanding borrowings under the credit facility and were in compliance with all covenants as of September 30, 2026",),
+    "ALGN": ("As of September 30, 2026, we had no outstanding borrowings under the facility",),
+    "LULU": ("Cash and cash equivalents $ 1,159,872",
+             "no borrowings outstanding under this credit facility other than",
+             "no borrowings or guarantees outstanding"),
+    "TGT": ("Cash and cash equivalents $ 4,464", "There was no commercial paper outstanding"),
+    "UNP": ("Debt $ 30,324",),
+    "NSC": ("including current maturities $ ( 16,613",),
+}
+for _symbol, (_, _legs, _cash, _) in LOT.items():
+    POLICIES[_symbol] = "lot"
+    EXTRA_TAGS[_symbol] = set(_legs) | {_cash}
+
+
 def _require(test, reason):
     if not test:
         raise ValueError(reason)
@@ -354,6 +386,9 @@ def _confirm_no_paper(root, symbol):
 def _values(statement, source, tags, *, signed_discount=False, negative_tags=frozenset(), symbol=None):
     _require(b"<!DOCTYPE" not in statement.upper(), "UNSAFE_DOCUMENT")
     root = ElementTree.fromstring(statement)
+    if symbol in DISCLOSURES:
+        text = " ".join(" ".join(root.itertext()).split())
+        _require(all(note in text for note in DISCLOSURES[symbol]), "LOT_DISCLOSURE")
     if symbol in NO_PAPER_NOTES:
         _confirm_no_paper(root, symbol)
     contexts = [e for e in root.iter(INSTANCE+"context")
@@ -377,6 +412,9 @@ def _values(statement, source, tags, *, signed_discount=False, negative_tags=fro
         number = "".join(fact.itertext()).strip()
         fmt = fact.get("format", "").split(":")[-1]
         if fact.get("format") == "ixt:fixed-zero" and number in ("—", "–", "-"):
+            number, fmt = "0", ""
+        if (symbol == "LULU" and tag in (OTHER, SHORT) and number == "no"
+                and fact.get("format") == "ixt:fixed-zero" and fact.get("scale") == "0"):
             number, fmt = "0", ""
         if tag == CP and fact.get("format") in ("ixt:fixed-zero", "ixt-sec:numwordsen") and number == "no":
             number, fmt = "0", ""
@@ -414,6 +452,17 @@ def _reconcile(symbol, values):
         _require(a == b, label)
         checked.add(label)
 
+    if policy == "lot":
+        _, legs, cash_tag, expected = LOT[symbol]
+        _require(sum(legs.values()) > 0 or symbol in DISCLOSURES, "NO_ZERO_PROOF")
+        match(amount(cash_tag), expected * 1000, "CASH_ON_BALANCE_SHEET")
+        for tag, value in legs.items():
+            match(amount(tag), value * 1000, "CARRYING_" + tag)
+        _require(required == set(values), "UNEXPLAINED_COMPONENT")
+        gross = sum((amount(t) for t in legs), Decimal(0))
+        if symbol in DISCLOSURES:
+            checked.add("FILING_DISCLOSURES")
+        return gross, gross - amount(cash_tag), sorted(checked)
     if policy == "wsm":
         match(amount(CASH), Decimal(991634000), "WSM_CASH")
         gross = Decimal(0)
@@ -531,6 +580,7 @@ def _review(directory, facts, issuer, row, session, source):
         "WDC": "0001628280-26-066933",
     })
     reviewed_accessions.update({s: a for s, (a, _) in NOTE_BRIDGES.items()})
+    reviewed_accessions.update({s: rule[0] for s, rule in LOT.items()})
     if symbol in reviewed_accessions:
         _require(acc == reviewed_accessions[symbol], "NOTE_FILING_MISMATCH")
     if symbol == "GWW":
@@ -588,7 +638,8 @@ def _review(directory, facts, issuer, row, session, source):
 
 
 class Batch:
-    def __init__(self, directory, facts):
+    def __init__(self, directory, facts, *, prospective=False):
+        self.prospective = prospective
         self.directory, self.facts = directory, facts
         data = (directory/"sources.json").read_bytes()
         _require(sha256(data).hexdigest() in (MANIFEST, EXTENDED_MANIFEST), "BATCH_MANIFEST_DIGEST")
@@ -600,6 +651,8 @@ class Batch:
             return
         symbol = row["symbols"][0]
         source = self.sources.get(symbol)
+        if symbol in LOT and not self.prospective:
+            return "UNRECONCILED_PRESENTATION"
         if not source or symbol not in POLICIES:
             return "NO_PRIMARY_REVIEW" if not source else "UNRECONCILED_PRESENTATION"
         expected = (("DEBT_AGGREGATE_MISMATCH",) if symbol in ("CCL", "ON", "PYPL", "NDSN", "IEX") else
