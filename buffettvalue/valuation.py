@@ -9,18 +9,21 @@ _SEC_ACCESSION = re.compile(r"^[0-9]{10}-[0-9]{2}-[0-9]{6}$")
 
 def dcf(free_cash_flow: float, growth: float, discount: float,
         terminal_growth: float, years: int, net_debt: float,
-        shares: float, price: float) -> dict:
+        shares: float, price: float, *, forecast=None) -> dict:
     values = (free_cash_flow, growth, discount, terminal_growth, net_debt, shares, price)
     if not all(not isinstance(x, bool) and isfinite(x) for x in values) or type(years) is not int or years < 1 or years > 15:
         raise ValueError('invalid inputs')
     if discount <= terminal_growth or discount <= -1 or growth <= -1 or terminal_growth <= -1 or shares <= 0 or price <= 0:
         raise ValueError('invalid DCF assumptions')
+    if forecast is not None and (len(forecast) != years or growth != 0 or
+            any(type(x) not in (int, float) or not isfinite(x) or x < 0 for x in forecast)):
+        raise ValueError('invalid explicit forecast')
     fcf = free_cash_flow
     present_value = 0.0
     projections = []
     try:
         for year in range(1, years + 1):
-            fcf *= 1 + growth
+            fcf = forecast[year - 1] if forecast is not None else fcf * (1 + growth)
             discounted_fcf = fcf / (1 + discount) ** year
             if not isfinite(fcf) or not isfinite(discounted_fcf):
                 raise ValueError('DCF calculation out of range')

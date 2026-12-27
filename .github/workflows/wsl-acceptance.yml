@@ -32,7 +32,13 @@ jobs:
           set -euo pipefail
           grep -qi microsoft /proc/sys/kernel/osrelease
           python3 -m unittest discover -s tests -v
-          python3 -m buffettvalue --input examples/dcf-example.json
+          python3 - <<'PY'
+          import subprocess
+          result = subprocess.run(['python3', '-m', 'buffettvalue', '--input', 'examples/dcf-example.json'],
+                                  capture_output=True, text=True)
+          assert result.returncode == 2 and not result.stdout
+          assert 'SEC Company Facts and MKD price provenance' in result.stderr
+          PY
       - name: Verify shared MKD access without writes
         shell: bash
         run: |
@@ -55,9 +61,9 @@ jobs:
           assert doc['items'] and doc['paper_eligible'] is False
           print('MKD_CLIENT_PASS',symbol,day)
           PY
-          IFS='|' read -r iid symbol mic currency day <<< "$SAMPLE"
-          python3 -m buffettvalue --input examples/dcf-example.json --mkd-instrument "$iid" --currency "$currency" > /tmp/buffett-dcf-$GITHUB_RUN_ID.json
-          python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["price_source"]=="MKD_OBSERVED" and d["paper_eligible"] is False; print(d)' /tmp/buffett-dcf-$GITHUB_RUN_ID.json
+          # A quote alone cannot authorize a manual DCF. The pipeline suite
+          # verifies the SEC accessions, MKD_OBSERVED evidence and PAPER denial.
+          python3 -m unittest discover -s tests -p test_daily_pipeline.py -v
       - name: Verify actual ECB conversion
         shell: bash
         run: |
@@ -88,8 +94,9 @@ jobs:
           assert client.get('/health').json()['paper_enabled'] is False
           with open('examples/dcf-example.json') as f: payload=json.load(f)
           response=client.post('/v1/dcf',json=payload)
-          assert response.status_code==200, response.text
-          assert response.json()['paper_eligible'] is False
+          assert response.status_code == 422 and 'SEC' in response.json()['detail']
+          market = client.post('/v1/dcf/market', json={'assumptions': payload})
+          assert market.status_code == 422 and 'SEC' in market.json()['detail']
           print('DCF_API_RESEARCH_PASS')
           PY
       - name: Install and verify local preview

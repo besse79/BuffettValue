@@ -39,13 +39,19 @@ def evaluate(n, k, d, history, ccy):
     flows = a['fcf']
     r, g = (num(a['discount']), num(a['terminal']))
     require(len(flows) == 5 and r > g and (num(a['shares']) > 0) and a['filing_id'])
-    pv = sum((num(v) / (1 + r) ** t for t, v in enumerate(flows, 1)))
-    pv += flows[-1] * (1 + g) / (r - g) / (1 + r) ** 5
-    fair = (pv + num(a['cash']) - num(a['debt'])) / a['shares']
+    if __name__ == '__main__' and not __package__:
+        from valuation import dcf
+    else:
+        from buffettvalue.valuation import dcf
+    require(isinstance(flows, list) and isinstance(a['filing_id'], str) and a['filing_id'].strip())
+    valuation = dcf(num(flows[0]), 0, r, g, 5, num(a['debt']) - num(a['cash']),
+                    a['shares'], p, forecast=flows)
+    fair = valuation['intrinsic_per_share']
     quality = num(a['quality']) >= P['strategies']['B']['quality']
     margin = 1 - p / fair if fair > 0 else -1
     ok = quality and margin >= P['strategies']['B']['margin']
-    return ((margin, p * 0.9) if ok else None, p >= fair or not quality, dict(fair=fair, margin=margin))
+    return ((margin, p * 0.9) if ok else None, p >= fair or not quality, dict(fair=fair, margin=margin, valuation=valuation, quality_ok=quality,
+        filing=a['filing_id'], source=a['source'], observed=a['observed'], sha256=piece['sha256']))
 
 def simulate(f, n):
     cfg = P['strategies'][n]
@@ -56,6 +62,7 @@ def simulate(f, n):
     cash, accrued, nav = (500.0, 0.0, 500.0)
     trace = []
     for i, d in enumerate(f['days']):
+        opening_cash, opening_income = cash, accrued
         quotes = d['quotes']
         orders, notes = ([], {})
         for k in symbols:
@@ -77,10 +84,17 @@ def simulate(f, n):
             else:
                 require(book.pop(k)[0] == -qty)
             cash -= qty * price + P['fixed'] + abs(qty) * price * cost
-            orders.append(dict(order, quantity=qty))
+            orders.append(dict(order, quantity=qty, price_local=raw, eur_rate=rate(f,d,k),
+                               fee=P['fixed'], slippage=abs(qty)*price*P['slippage'],
+                               fx_cost=abs(qty)*price*(cost-P['slippage']), cash_after=cash))
         nav = cash + accrued + sum((v[0] * quotes[k]['raw'] * rate(f, d, k) for k, v in book.items()))
+        expected = opening_cash - math.fsum(
+            o['quantity'] * o['price_local'] * o['eur_rate'] + o['fee'] + o['slippage'] + o['fx_cost']
+            for o in orders)
+        require(math.isclose(cash, expected, rel_tol=0, abs_tol=1e-8), 'cash reconciliation')
         d['orders'][n] = orders
-        d['accounts'][n] = dict(cash=cash, positions={k: v[0] for k, v in book.items()}, nav=nav)
+        d['accounts'][n] = dict(cash=cash, distributions=accrued-opening_income,
+                                accrued=accrued, positions={k: v[0] for k, v in book.items()}, nav=nav)
         pending, candidates = ({}, {})
         for k in symbols:
             p = quotes[k]['raw']
@@ -109,7 +123,8 @@ def simulate(f, n):
             if qty > 0:
                 reserve -= 1 + qty * p * rate(f, d, k) * 1.004
                 pending[k] = (qty, stop, 'entry')
-        trace.append(dict(date=d['date'], product=n, notes=notes, pending={k: list(v) for k, v in pending.items()}, orders=orders, account=d['accounts'][n]))
+        trace.append(dict(ranking=ranked, stops={k:v[1] for k,v in book.items()},
+                          known={k:quotes[k]['known'] for k in symbols}, date=d['date'], product=n, notes=notes, pending={k: list(v) for k, v in pending.items()}, orders=orders, account=d['accounts'][n]))
     return trace
 
 def rate(f, d, k):
@@ -143,8 +158,36 @@ def scan(source):
                 engine=f['engines'][n], source=digest(source), trace=trace)
 
 
+def dashboard(report):
+    """Self-contained offline statement. Escape all provider fields."""
+    from html import escape
+    out = ['<!doctype html><meta charset="utf-8"><title>Recherche privée</title>',
+           '<style>body{font:16px system-ui;margin:4%;color:#18334a}summary{cursor:pointer;padding:10px;border-bottom:1px solid #ccd}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#eef5fa;padding:1em}</style>',
+           f'<h1>{PRODUCT} · Recherche · PAPER désactivé</h1>',
+           '<p>Exploratoire · non homologué · 500 EUR initiaux</p>']
+    if not report.get('trace'):
+        return ''.join(out) + '<p>N/D · aucune séance disponible</p>'
+    out.append('<pre>' + escape(report['source']) + '</pre>')
+    for row in reversed(report['trace']):
+        account = row['account']
+        blocked = any(str(x).startswith('blocked ') for x in row['notes'].values())
+        status = 'Pièces incomplètes' if blocked else ('Position ouverte' if account['positions'] else 'Aucune position')
+        out.append(f"""<details><summary>{escape(row['date'])} · {status} · valeur {account['nav']:.2f} €
+            · disponible {account['cash']:.2f} € · {len(row['orders'])} exécution(s)</summary>""")
+        for key, title in [('notes','Décisions'), ('ranking','Classement'), ('stops','Stops'),
+                           ('pending','En attente'), ('orders','Exécutions'), ('account','Compte'), ('known','Dates des cours')]:
+            out.append('<h3>'+title+'</h3><pre>'+escape(json.dumps(row[key], indent=2, ensure_ascii=False))+'</pre>')
+        out.append('</details>')
+    return ''.join(out)
+
+
 if __name__ == '__main__':
     try:
-        print(json.dumps(scan(json.load(sys.stdin)), allow_nan=False, sort_keys=True))
+        panel = json.load(sys.stdin)
+        if sys.argv[1:] == ['--html']:
+            require(panel['research_only'] is True and set(panel['universes']) == {PRODUCT})
+            print(dashboard({} if panel.get('days') == panel.get('calendar') == [] else scan(panel)))
+        else:
+            print(json.dumps(scan(panel), allow_nan=False, sort_keys=True))
     except (ValueError, KeyError, TypeError, ArithmeticError, IndexError) as error:
         sys.exit(f"Invalid research panel: {error}")
