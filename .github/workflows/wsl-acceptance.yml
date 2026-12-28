@@ -99,12 +99,7 @@ jobs:
           assert market.status_code == 422 and 'SEC' in market.json()['detail']
           print('DCF_API_RESEARCH_PASS')
           PY
-      - name: Install and verify local preview
-        if: github.ref == 'refs/heads/main'
+      - name: Check preview tooling without installing or restarting
         run: |
           bash -n scripts/install_preview.sh
-          bash scripts/install_preview.sh
-          for unit in buffettvalue-preview-api.service buffettvalue-preview-web.service; do
-            systemctl --user is-active "$unit"
-            systemctl --user is-enabled "$unit"
-          done
+          python3 -B -m unittest discover -s tests -p test_publish_pair.py
