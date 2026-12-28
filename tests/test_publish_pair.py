@@ -50,3 +50,11 @@ class PairTests(unittest.TestCase):
         web.symlink_to(self.root / 'baseline/web')
         with self.assertRaises(ValueError):
             publish(self.root, 'baseline', self.sha)
+
+    def test_recover_after_loss_of_candidate_build(self):
+        publish(self.root, 'baseline', self.sha)
+        (self.root / self.sha / 'web/.next/BUILD_ID').unlink()
+        publish(self.root, self.sha, 'baseline')
+        self.assertEqual(self.current.resolve(), self.root / 'baseline')
+        with self.assertRaises(ValueError):
+            publish(self.root, 'baseline', self.sha)

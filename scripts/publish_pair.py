@@ -21,6 +21,9 @@ def publish(root, expected, target):
             pair = root / name
             if pair.is_symlink():
                 raise ValueError('unexpected alias')
+            # A damaged candidate must never prevent recovery to a complete baseline.
+            if target == "baseline" and name == expected:
+                continue
             for component, entry in [('api', 'buffettvalue/api.py'),
                                      ('web', '.next/BUILD_ID'),
                                      ('web', 'node_modules/next/dist/bin/next')]:
