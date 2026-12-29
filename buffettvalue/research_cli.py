@@ -27,6 +27,14 @@ def evaluate(document, payload):
 
 
 def main(argv=None):
+    args = sys.argv[1:] if argv is None else argv
+    if args == ["--private-v13"]:
+        from .research_v13 import scan
+        try:
+            print(json.dumps(scan(json.load(sys.stdin)), allow_nan=False, sort_keys=True))
+        except (ValueError, KeyError, TypeError, ArithmeticError, IndexError) as error:
+            sys.exit(f"Invalid research panel: {error}")
+        return 0
     parser = argparse.ArgumentParser(description="Offline SEC research screen; no orders")
     parser.add_argument("--company-facts", required=True, type=Path)
     parser.add_argument("--input", required=True, type=Path, help="JSON prices and research assumptions")
