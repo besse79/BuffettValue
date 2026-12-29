@@ -45,6 +45,15 @@ const describe=items=>items.map(key=>labels[key]||key).join(' · ')||'Aucun';
 
 export default function Coverage(){
   const [report,setReport]=useState(null);
+  const [archive,setArchive]=useState(null);
+  useEffect(()=>{
+    fetch('/api/dcf-archive',{cache:'no-store'}).then(r=>r.ok?r.json():null)
+      .then(setArchive).catch(()=>setArchive(null));
+  },[]);
+  const historical=report?.issuers?.filter(r=>['VALUED','REVIEWED'].includes(r.status))||[];
+  const matched=historical.map(r=>r.symbols.filter(s=>archive?.historical?.includes(s)));
+  const coherent=archive&&archive.session===report?.session&&matched.every(m=>m.length===1)
+    &&new Set(matched.flat()).size===historical.length&&historical.length===archive.historical.length;
   const [filter,setFilter]=useState('');
   const [category,setCategory]=useState('');
   const [indicator,setIndicator]=useState('');
@@ -72,6 +81,10 @@ export default function Coverage(){
         <article>Après revue de dette<strong>+{report.reviewed_count}</strong></article>
         <article>Avec réception locale vérifiée<strong>{report.receipt_count}</strong></article>
       </div>
+      {coherent?<details><summary>{historical.length+archive.additional.length} DCF dont {historical.length} historiques</summary>
+        <p>Complément de recherche distinct de la couverture API · {archive.additional.join(', ')}</p>
+        <p>Empreinte CSV <code style={{overflowWrap:'anywhere'}}>{archive.source}</code></p>
+      </details>:<p>Complément DCF N/D · archive vérifiée de la même séance requise</p>}
       {report.backtest&&<ResearchWindows archive={report.backtest}/>}
       {report.indicator_counts&&<details>
         <summary>Couverture des indicateurs · {report.issuer_count} émetteurs</summary>

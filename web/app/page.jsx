@@ -22,15 +22,19 @@ export default function Page(){
   const [result,setResult]=useState(null);
   const [error,setError]=useState('');
   const [busy,setBusy]=useState(false);
+  const [daily,setDaily]=useState(null);
+  useEffect(()=>{
+    fetch('/api/daily',{cache:'no-store'}).then(r=>r.ok?r.json():null)
+      .then(d=>setDaily(d?.latest_daily_scan?d:null)).catch(()=>setDaily(null));
+  },[]);
   const [paperStatus,setPaperStatus]=useState(null);
 
   useEffect(()=>{
     let active=true;
     fetch('/api/paper-status',{cache:'no-store'})
-      .then(response=>response.json())
+      .then(response=>{if(!response.ok)throw Error();return response.json()})
       .then(data=>{if(active)setPaperStatus(data)})
-      .catch(()=>{if(active)setPaperStatus({mode:'RESEARCH_ONLY',paper_enabled:false,
-        initial_capital_eur:'500.00',positions:[],
+      .catch(()=>{if(active)setPaperStatus({mode:'N/D',
         ineligibility_reasons:['API de statut indisponible; portefeuille non activé.']})});
     return ()=>{active=false};
   },[]);
@@ -193,16 +197,20 @@ export default function Page(){
       </section>}
     </section>}
     <section aria-live="polite">
-      <h2>Portefeuille PAPER · {paperStatus?.paper_enabled ? 'simulation autorisée' : paperStatus ? 'recherche uniquement' : 'vérification'}</h2>
+      <h2>Dernière recherche quotidienne</h2>
+      {daily?<p>{daily.latest_daily_scan.as_of} · {daily.latest_daily_scan.status} · {daily.latest_daily_scan.excluded_count??'N/D'} exclusions · {daily.blockers?.join(' · ')}</p>:<p>Recherche N/D · statut quotidien requis</p>}
+      <h2>Portefeuille PAPER · {paperStatus?.paper_enabled ? 'simulation autorisée' : paperStatus ? (paperStatus.mode==='N/D'?'état indisponible':'recherche uniquement') : 'vérification'}</h2>
       {!paperStatus?<p>Chargement du statut…</p>:<>
-        <p>Mode : {paperStatus.mode} · capital initial : {paperStatus.initial_capital_eur} EUR</p>
+        <p>Mode : {paperStatus.mode} · capital initial : {paperStatus.initial_capital_eur??'N/D'} EUR</p>
         <p>Liquidités : {paperStatus.cash_eur==null?'non disponibles':paperStatus.cash_eur+' EUR'}
           · valeur : {paperStatus.equity_eur==null?'non disponible':paperStatus.equity_eur+' EUR'}
-          · positions : {paperStatus.positions?.length??0}
+          · positions : {paperStatus.positions?.length??'N/D'}
         </p>
         <p>Ordres réels désactivés · consultation en lecture seule</p>
         <p>Transactions enregistrées · {paperStatus.trade_count ?? '—'}</p>
-        <Ledger status={paperStatus}/>
+        <p>Valorisation du registre · {paperStatus.last_valuation?.date??'N/D'}</p>
+        {paperStatus.ledger_status==='AVAILABLE'?<Ledger status={paperStatus}/>:<p>Registre N/D · API requise</p>}
+        {paperStatus.recent_signals?.map(s=><p key={s.signal_key}>{s.payload?.signal_at??s.updated_at} · {s.payload?.symbol} · {s.side} · {s.status} · {s.reason??'Motif N/D'}</p>)}
         {(paperStatus.recent_cycles||[]).slice(0,5).map(c=><article key={c.cycle_date}>
           <strong>{c.cycle_date} · {c.result?.status}</strong>
           <p>{c.result?.candidate_count ?? '—'} candidats · {c.result?.fills?.length ?? '—'} exécutions · {c.result?.pending_count ?? '—'} en attente</p>
@@ -210,7 +218,7 @@ export default function Page(){
         </article>)}
         <ul>{(paperStatus.ineligibility_reasons||[]).map((reason,index)=>
           <li key={index}>{reason}</li>)}</ul>
-        <p>{paperStatus.data_notice||'Le moteur de simulation reste inactif.'}</p>
+        <p>{paperStatus.data_notice||'Consultation seule.'}</p>
       </>}
     </section>
     <Coverage/>
